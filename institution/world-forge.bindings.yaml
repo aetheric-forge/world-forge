@@ -1,0 +1,8 @@
+institution: world-forge
+version: 0.1.0
+deployment:
+  name: production
+bindings:
+  knowledge:
+    provider: mongodb
+    database: forge-worlds

@@ -1,0 +1,61 @@
+@page "/world-forge"
+@rendermode InteractiveServer
+@inject IWorldCatalogue Catalogue
+@inject ILogger<Home> Logger
+<PageTitle>World Forge</PageTitle>
+<section class="wf-intro">
+    <div>
+        <h1>World Forge</h1>
+        <p>Where worlds take on a life of their own.</p>
+    </div>
+    <a class="wf-button" href="/world-forge/worlds/new">Found a world</a>
+</section>
+<section aria-label="World catalogue">
+    <h2>Worlds</h2>
+    @if (loading)
+    {
+        <p role="status">Opening the world catalogue…</p>
+    }
+    else if (failed)
+    {
+        <p role="alert">The world catalogue is unavailable. Please try again later.</p>
+    }
+    else if (worlds.Count == 0)
+    {
+        <div class="wf-empty">
+            <h3>No worlds have been founded yet.</h3>
+            <p>Every world begins with a premise. Establish the foundations for a world that others can build upon.</p>
+            <a href="/world-forge/worlds/new">Found the first world</a>
+        </div>
+    }
+    else
+    {
+        <label class="wf-field">Search worlds <input type="search" @bind="search" @bind:event="oninput" placeholder="Name or premise" /></label>
+        <div class="wf-grid">
+            @foreach (var world in Filtered)
+            {
+                <a class="wf-world" href="/world-forge/worlds/@world.Id">
+                    <span class="wf-phase">@world.Phase</span>
+                    <h3>@world.Name</h3>
+                    <p>@world.Premise</p>
+                    <small>Founded @world.FoundedAtUtc.ToString("MMM d, yyyy")</small>
+                </a>
+            }
+        </div>
+        @if (!Filtered.Any()) { <p>No worlds match your search.</p> }
+    }
+</section>
+@code {
+    private IReadOnlyList<World> worlds = [];
+    private string search = "";
+    private bool loading = true, failed;
+    private IEnumerable<World> Filtered => worlds.Where(w => string.IsNullOrWhiteSpace(search)
+        || w.Name.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase)
+        || w.Premise.Contains(search.Trim(), StringComparison.OrdinalIgnoreCase));
+    protected override async Task OnInitializedAsync()
+    {
+        try { worlds = await Catalogue.ListAsync(); }
+        catch (Exception e) { Logger.LogError(e, "World catalogue unavailable"); failed = true; }
+        finally { loading = false; }
+    }
+}

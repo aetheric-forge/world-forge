@@ -1,0 +1,52 @@
+@page "/world-forge/worlds/new"
+@rendermode InteractiveServer
+@inject IWorldCatalogue Catalogue
+@inject AuthenticationStateProvider Auth
+@inject NavigationManager Navigation
+@inject TimeProvider Clock
+@inject ILogger<FoundWorld> Logger
+@using System.Security.Claims
+<PageTitle>Found a world · World Forge</PageTitle>
+<a class="wf-link" href="/world-forge">← Worlds</a>
+<h1>Found a world</h1>
+<p>Establish an identity and a founding premise. Your world will be discoverable by authenticated Campus members.</p>
+<form class="wf-form" @onsubmit="Create" @onsubmit:preventDefault>
+    <label class="wf-field">World name
+        <input required maxlength="120" @bind="name" />
+    </label>
+    <label class="wf-field">Founding premise
+        <textarea required maxlength="4000" rows="8" @bind="premise" placeholder="What makes this world worth exploring?"></textarea>
+    </label>
+    <p>The world begins in Genesis. Foundership is recorded as provenance, not perpetual ownership.</p>
+    @if (error is not null) { <p role="alert">@error</p> }
+    <button class="wf-button" type="submit" disabled="@saving">@(saving ? "Founding…" : "Found world")</button>
+    <a href="/world-forge">Cancel</a>
+</form>
+@code {
+    private string name = "", premise = "";
+    private string? error;
+    private bool saving;
+    private async Task Create()
+    {
+        if (saving) return;
+        saving = true;
+        error = null;
+        try
+        {
+            var user = (await Auth.GetAuthenticationStateAsync()).User;
+            var subject = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            var scheme = user.FindFirst("forge:identity-scheme")?.Value;
+            if (user.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(scheme))
+            {
+                error = "A verified Forge identity is required to found a world.";
+                return;
+            }
+            var world = World.Found(name, premise, subject, scheme, Clock.GetUtcNow());
+            await Catalogue.AddAsync(world);
+            Navigation.NavigateTo($"/world-forge/worlds/{world.Id}");
+        }
+        catch (ArgumentException e) { error = e.Message; }
+        catch (Exception e) { Logger.LogError(e, "Could not found world"); error = "Could not found the world. Please try again."; }
+        finally { saving = false; }
+    }
+}

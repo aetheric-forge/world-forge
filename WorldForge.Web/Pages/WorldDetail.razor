@@ -1,0 +1,38 @@
+@page "/world-forge/worlds/{Id}"
+@rendermode InteractiveServer
+@inject IWorldCatalogue Catalogue
+@inject ILogger<WorldDetail> Logger
+<PageTitle>@(world?.Name ?? "World") · World Forge</PageTitle>
+<a class="wf-link" href="/world-forge">← Worlds</a>
+@if (loading) { <p role="status">Opening world…</p> }
+else if (failed) { <p role="alert">The world could not be opened. Please try again.</p> }
+else if (world is null) { <h1>World not found</h1> }
+else
+{
+    <div class="wf-intro">
+        <div>
+            <span class="wf-phase">@world.Phase</span>
+            <h1>@world.Name</h1>
+            <p>Founded @world.FoundedAtUtc.ToString("MMM d, yyyy")</p>
+        </div>
+    </div>
+    <section class="wf-premise">
+        <h2>Founding premise</h2>
+        <p>@world.Premise</p>
+    </section>
+}
+@code {
+    [Parameter] public string Id { get; set; } = "";
+    private World? world;
+    private bool loading, failed;
+    protected override async Task OnParametersSetAsync()
+    {
+        loading = true; failed = false; world = null;
+        try
+        {
+            if (Guid.TryParseExact(Id, "N", out _)) world = await Catalogue.FindAsync(Id);
+        }
+        catch (Exception e) { Logger.LogError(e, "Could not open world"); failed = true; }
+        finally { loading = false; }
+    }
+}

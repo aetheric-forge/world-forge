@@ -1,0 +1,64 @@
+using AethericForge.Runtime.Abstractions.Interfaces.Institutions;
+using AethericForge.Runtime.Abstractions.Interfaces.Institutions.Plugins;
+using AethericForge.Runtime.Institutions.Abstractions.Builders;
+using AethericForge.Runtime.Institutions.Abstractions.Models;
+using AethericForge.Runtime.Institutions.Abstractions.Primitives;
+using AethericForge.Runtime.Models.Institutions;
+using Forge.Primitives.MongoDb;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Driver;
+using WorldForge.Web.Domain;
+using WorldForge.Web.Persistence;
+
+[assembly: InstitutionPluginPackage(typeof(WorldForge.Web.Plugin.WorldForgePackage))]
+
+namespace WorldForge.Web.Plugin;
+
+public interface IWorldForge : IInstitution
+{
+    IWorldCatalogue Worlds { get; }
+}
+
+public sealed class WorldForgeInstitution(IInstitutionContext context, IWorldCatalogue worlds)
+    : InstitutionBase(context), IWorldForge
+{
+    public IWorldCatalogue Worlds { get; } = worlds;
+}
+
+public sealed class WorldForgePackage : IInstitutionPluginPackage
+{
+    public IReadOnlyCollection<IInstitutionFactory> GetFactories() => [new WorldForgeFactory()];
+}
+
+public sealed class WorldForgeFactory : IInstitutionFactory
+{
+    public Type ContractType => typeof(IWorldForge);
+    public IInstitutionTemplate Template { get; } = InstitutionTemplateBuilder.Create()
+        .WithDescriptor("World Forge", new Version(0, 1, 0), "Collaborative creation and stewardship of persistent fictional worlds.")
+        .AddResource(new ResourceDefinition("World Forge storage", "knowledge", "World identities, founding premises and provenance."))
+        .Build();
+    public IInstitutionManifest Manifest => Template.Descriptor;
+
+    public void ConfigureWebServices(IServiceCollection services, IConfiguration configuration,
+        Func<IServiceProvider, IInstitution?> parent)
+    {
+        var options = configuration.GetSection("WorldForge:MongoDb").Get<MongoOptions>();
+        if (options is null || string.IsNullOrWhiteSpace(options.Host) || string.IsNullOrWhiteSpace(options.DatabaseName)
+            || string.IsNullOrWhiteSpace(options.Username) || string.IsNullOrWhiteSpace(options.Password)
+            || options.Host.Contains('@') || options.Host.Contains('/') || options.Port is < 1 or > 65535)
+            throw new InvalidOperationException("World Forge requires its own scoped MongoDb host, database, username and password.");
+        services.AddKeyedSingleton<IMongoClient>("WorldForge", (_, _) => new MongoClient(options.ToConnectionString()));
+        services.AddKeyedSingleton<IMongoDatabase>("WorldForge", (sp, _) =>
+            sp.GetRequiredKeyedService<IMongoClient>("WorldForge").GetDatabase(options.DatabaseName));
+        services.AddSingleton<IWorldCatalogue>(sp =>
+            new MongoWorldCatalogue(sp.GetRequiredKeyedService<IMongoDatabase>("WorldForge")));
+        services.AddKeyedSingleton<IWorldForge>("WorldForge", (sp, _) =>
+            parent(sp) is { } owner ? owner.Resolve<IWorldForge>() : New(sp, null));
+    }
+
+    public IInstitution Create(IInstitution parent, IServiceProvider services) => New(services, parent);
+    private IWorldForge New(IServiceProvider services, IInstitution? parent) =>
+        new WorldForgeInstitution(new InstitutionContext(Template, services, parent),
+            services.GetRequiredService<IWorldCatalogue>());
+}

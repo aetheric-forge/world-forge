@@ -1,0 +1,20 @@
+descriptor:
+  id: world-forge
+  name: World Forge
+  version: 0.1.0
+  description: Collaborative creation and stewardship of persistent fictional worlds.
+dependencies: []
+domains: []
+organizations: []
+roles: []
+capabilities: []
+resources:
+  - id: knowledge
+    name: World Forge storage
+    description: World identities, founding premises and provenance.
+    type: knowledge
+    ownership: owned
+workflows: []
+policies: []
+initialState:
+  configuration: {}

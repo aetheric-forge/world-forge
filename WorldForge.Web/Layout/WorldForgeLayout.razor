@@ -1,0 +1,27 @@
+@inherits LayoutComponentBase
+<div class="wf-shell">
+    <aside class="wf-sidebar">
+        <a class="wf-brand" href="/world-forge">World Forge</a>
+        <nav aria-label="World Forge navigation">
+            <a href="/world-forge">Worlds</a>
+            <a href="/world-forge/worlds/new">Found a world</a>
+        </nav>
+        <a class="wf-return" href="/">← Forge Campus</a>
+    </aside>
+    <main class="wf-main">
+        <header class="wf-top">
+            <span>Aetheric Forge</span>
+            <AuthorizeView>
+                <Authorized>
+                    <span>@context.User.Identity?.Name</span>
+                    <form method="post" action="/account/logout" data-enhance="false">
+                        <AntiforgeryToken />
+                        <input type="hidden" name="returnUrl" value="/world-forge" />
+                        <button class="wf-link" type="submit">Log out</button>
+                    </form>
+                </Authorized>
+            </AuthorizeView>
+        </header>
+        @Body
+    </main>
+</div>
