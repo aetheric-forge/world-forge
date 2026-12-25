@@ -35,7 +35,7 @@ public class GenesisTests
     [Fact]
     public void SubjectMarkdownFormatsTextWithoutActiveContent()
     {
-        var html = SubjectMarkdown.Render("**Vale** <script>alert(1)</script> [bad](javascript:evil) <javascript:evil> ![remote](https://example.com/img)");
+        var html = SubjectMarkdown.Render("**Vale** <script>alert(1)</script> [bad](javascript:evil) <javascript:evil> ![remote](https://example.com/img)", "world");
         Assert.Contains("<strong>Vale</strong>", html);
         Assert.DoesNotContain("<script", html);
         Assert.DoesNotContain("href=\"javascript:", html);

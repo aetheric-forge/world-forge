@@ -1,0 +1,32 @@
+@{
+    var connections = Data.Links.SelectMany(e => new[] { e.From, e.To }).CountBy(id => id).ToDictionary();
+    var open = Data.Questions.Where(q => q.State == QuestionState.Open)
+        .SelectMany(q => q.Subjects).CountBy(id => id).ToDictionary();
+    var classifications = Data.Classes.ToDictionary(c => c.Id, c => c.Name);
+    var names = Data.Subjects.CountBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+        .ToDictionary(StringComparer.OrdinalIgnoreCase);
+}
+<div class="wf-grid">
+    @foreach (var s in Subjects)
+    {
+        var links = connections.GetValueOrDefault(s.Id);
+        var questions = open.GetValueOrDefault(s.Id);
+        <button class="wf-world" @key="s.Id" @onclick="() => Select.InvokeAsync(s)">
+            <strong>@s.Name @if (names[s.Name] > 1) { <small>(@s.Id[..8])</small> }</strong>
+            <span class="wf-summary">@s.Summary</span>
+            <small class="wf-card-meta">
+                @if (s.Classes.Length > 0)
+                {
+                    <span class="wf-phase">@string.Join(" · ", s.Classes.Select(id => classifications[id]))</span>
+                }
+                <span>@links @(links == 1 ? "connection" : "connections") · @questions open @(questions == 1 ? "question" : "questions")</span>
+            </small>
+        </button>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public Atlas Data { get; set; } = default!;
+    [Parameter, EditorRequired] public IEnumerable<Subject> Subjects { get; set; } = [];
+    [Parameter] public EventCallback<Subject> Select { get; set; }
+}

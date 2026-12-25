@@ -1,0 +1,49 @@
+@{
+    var subjects = Data.Subjects.ToDictionary(s => s.Id);
+    var definitions = Data.Definitions.ToDictionary(d => d.Id);
+    var groups = Data.Links.Where(e => e.From == Current.Id || e.To == Current.Id)
+        .Select(edge =>
+        {
+            var kind = definitions[edge.DefinitionId];
+            var direct = edge.From == Current.Id;
+            var wording = direct || kind.Symmetric ? kind.Forward : kind.Inverse;
+            return (edge, kind, wording, other: subjects[direct ? edge.To : edge.From]);
+        })
+        .GroupBy(row => row.wording, StringComparer.OrdinalIgnoreCase)
+        .OrderBy(group => group.Key, StringComparer.CurrentCultureIgnoreCase);
+}
+<h3>Connections</h3>
+@foreach (var group in groups)
+{
+    <details class="wf-connections" open @key="(Current.Id, group.Key)">
+        <summary>@group.Key · @group.Count()</summary>
+        @foreach (var row in group.OrderBy(r => r.other.Name, StringComparer.CurrentCultureIgnoreCase))
+        {
+            <div class="wf-connection" @key="row.edge.Id">
+                <button class="wf-link" @onclick="() => Select.InvokeAsync(row.other)">
+                    @row.other.Name → <small>@row.other.Summary (@row.other.Id[..8])</small>
+                </button>
+                @if (Data.Editable)
+                {
+                    <details class="wf-connection-actions">
+                        <summary aria-label="Actions for @row.other.Name">Actions</summary>
+                        <div class="wf-actions">
+                            <button class="wf-link" @onclick="() => Edit.InvokeAsync(row.edge)">Edit connection</button>
+                            <button class="wf-link" @onclick="() => Rename.InvokeAsync(row.kind)">Edit relationship</button>
+                            <button class="wf-link" @onclick="() => Remove.InvokeAsync(row.edge)">Remove</button>
+                        </div>
+                    </details>
+                }
+            </div>
+        }
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired] public Atlas Data { get; set; } = default!;
+    [Parameter, EditorRequired] public Subject Current { get; set; } = default!;
+    [Parameter] public EventCallback<Subject> Select { get; set; }
+    [Parameter] public EventCallback<Connection> Edit { get; set; }
+    [Parameter] public EventCallback<Definition> Rename { get; set; }
+    [Parameter] public EventCallback<Connection> Remove { get; set; }
+}

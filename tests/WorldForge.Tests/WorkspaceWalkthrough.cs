@@ -12,15 +12,27 @@ internal sealed class WorkspaceWalkthrough(IServiceProvider services, ILoggerFac
     protected override Task UpdateDisplayAsync(in RenderBatch renderBatch) => Task.CompletedTask;
     int root;
 
-    Task Event(string tag, string contains, string attribute, EventArgs args, int index = 0)
+    IEnumerable<RenderTreeFrame[]> Elements(int component, string tag)
     {
-        var tree = GetCurrentRenderTreeFrames(root);
-        var candidates = new List<string>();
+        var tree = GetCurrentRenderTreeFrames(component);
         for (int i = 0; i < tree.Count; i++)
         {
             var frame = tree.Array[i];
-            if (frame.FrameType != RenderTreeFrameType.Element || frame.ElementName != tag) continue;
-            var children = tree.Array.Skip(i + 1).Take(frame.ElementSubtreeLength - 1).ToArray();
+            if (frame.FrameType == RenderTreeFrameType.Component)
+            {
+                foreach (var element in Elements(frame.ComponentId, tag)) yield return element;
+                i += frame.ComponentSubtreeLength - 1;
+            }
+            else if (frame.FrameType == RenderTreeFrameType.Element && frame.ElementName == tag)
+                yield return tree.Array.Skip(i + 1).Take(frame.ElementSubtreeLength - 1).ToArray();
+        }
+    }
+
+    Task Event(string tag, string contains, string attribute, EventArgs args, int index = 0)
+    {
+        var candidates = new List<string>();
+        foreach (var children in Elements(root, tag))
+        {
             var text = string.Concat(children.Where(f => f.FrameType == RenderTreeFrameType.Text).Select(f => f.TextContent));
             candidates.Add(text);
             if (!text.Contains(contains) || index-- > 0) continue;
