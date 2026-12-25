@@ -5,13 +5,33 @@ public abstract record Entry(string Id, string WorldId, Credit Created, string R
 public record Subject(string Id, string WorldId, Credit Created, string Request, string Name,
     string Summary, string[] Classes, int Revision, Credit Updated) : Entry(Id, WorldId, Created, Request)
 {
+    public string Details { get => field ?? ""; init; }
+    public SubjectImage[] Images { get => field ?? []; init; }
     public Credit? Deleted { get; init; }
+}
+public record SubjectImage(string Name, byte[] Bytes)
+{
+    public const int MaxBytes = 10 * 1024 * 1024;
+    public const int MaxCount = 10;
+    public string Format()
+    {
+        ReadOnlySpan<byte> data = Bytes;
+        if (data.StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 })) return "png";
+        if (data.StartsWith(new byte[] { 255, 216, 255 })) return "jpeg";
+        if (data.StartsWith("RIFF"u8) && data.Length >= 12 && data[8..12].SequenceEqual("WEBP"u8)) return "webp";
+        throw new ArgumentException("Choose PNG, JPEG or WebP images.");
+    }
+
+    string? source;
+    public string Source() => source ??= $"data:image/{Format()};base64,{Convert.ToBase64String(Bytes)}";
 }
 public record Classification(string Id, string WorldId, Credit Created, string Request, string Name)
     : Entry(Id, WorldId, Created, Request);
 public record Definition(string Id, string WorldId, Credit Created, string Request,
     string Forward, string Inverse, bool Symmetric) : Entry(Id, WorldId, Created, Request)
 {
+    public Credit? Updated { get; init; }
+    public string? WordingKey { get; init; }
     public (string From, string To) Orient(string from, string to, bool inverse)
     {
         if (Symmetric ? string.CompareOrdinal(from, to) > 0 : inverse) return (to, from);
@@ -19,7 +39,10 @@ public record Definition(string Id, string WorldId, Credit Created, string Reque
     }
 }
 public record Connection(string Id, string WorldId, Credit Created, string Request,
-    string From, string To, string DefinitionId) : Entry(Id, WorldId, Created, Request);
+    string From, string To, string DefinitionId) : Entry(Id, WorldId, Created, Request)
+{
+    public Credit? Updated { get; init; }
+}
 public enum QuestionState { Open, Deferred, Reserved, Resolved }
 public record Decision(QuestionState State, string Answer, string Reason, Credit Actor);
 public record Question(string Id, string WorldId, Credit Created, string Request, string Text,

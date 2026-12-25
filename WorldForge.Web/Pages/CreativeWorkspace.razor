@@ -1,3 +1,5 @@
+@using Microsoft.JSInterop
+@inject IServiceProvider Services
 @inject WorldForge.Web.Persistence.GenesisWorkspace Store
 @inject ILogger<CreativeWorkspace> Log
 
@@ -26,7 +28,20 @@
                 <button class="wf-link" @onclick="Connect">+ Connect</button>
             }
         </div>
-        <p>@subject.Summary</p>
+        <p class="wf-summary">@subject.Summary</p>
+        @if (subject.Details.Length > 0)
+        {
+            <article class="wf-details">@((MarkupString)SubjectMarkdown.Render(subject.Details))</article>
+        }
+        @if (subject.Images.Length > 0)
+        {
+            <div class="wf-gallery">
+                @foreach (var photo in subject.Images)
+                {
+                    <img src="@photo.Source()" alt="@photo.Name" />
+                }
+            </div>
+        }
         <div class="wf-phase">@string.Join(" · ", data.Classes.Where(c => subject.Classes.Contains(c.Id)).Select(c => c.Name))</div>
         <h3>Connections</h3>
         @foreach (var edge in data.Links.Where(e => e.From == subject.Id || e.To == subject.Id))
@@ -34,19 +49,43 @@
             var kind = data.Definitions.Single(d => d.Id == edge.DefinitionId);
             var direct = edge.From == subject.Id;
             var other = Find(direct ? edge.To : edge.From);
-            <p>@(direct ? kind.Forward : kind.Inverse)
-                <button class="wf-link" @onclick="() => Select(other)">@Label(other) →</button></p>
+            <div class="wf-actions">@(direct ? kind.Forward : kind.Inverse)
+                <button class="wf-link" @onclick="() => Select(other)">@Label(other) →</button>
+                @if (data.Editable)
+                {
+                    <button class="wf-link" @onclick="() => ChangeEdge(edge, false)">Edit connection</button>
+                    <button class="wf-link" @onclick="() => Rename(kind)">Edit relationship</button>
+                    <button class="wf-link" @onclick="() => ChangeEdge(edge, true)">Remove</button>
+                }
+            </div>
         }
     }
 
     @if (panel != "")
     {
-        <div class="wf-form wf-premise">
+        <dialog id="@dialogId" class="wf-editor" aria-label="World editor" @onkeydown="KeyDown">
+        <div class="wf-form">
+        @if (error != null) { <p role="alert">@error</p> }
         @if (panel == "subject")
         {
             <h3>@(editing == null ? "New subject" : "Edit subject")</h3>
             <label class="wf-field">Name<input maxlength="120" @bind="name" /></label>
-            <label class="wf-field">Summary · optional<input maxlength="250" @bind="summary" /></label>
+            <label class="wf-field">Summary · up to three lines<textarea rows="3" maxlength="250" @bind="summary"></textarea></label>
+            <label class="wf-field">Details · Markdown<textarea rows="8" maxlength="50000" @bind="details" @bind:event="oninput"></textarea></label>
+            <details><summary>Preview details</summary>
+                <article class="wf-details">@((MarkupString)SubjectMarkdown.Render(details))</article>
+            </details>
+            <label class="wf-field">Images · PNG, JPEG or WebP · 10 files, 10 MiB total
+                <InputFile multiple accept="image/png,image/jpeg,image/webp" OnChange="AddImages" />
+            </label>
+            <div class="wf-gallery">
+                @foreach (var photo in photos)
+                {
+                    <div><img src="@photo.Source()" alt="@photo.Name" />
+                        <button class="wf-link" @onclick="() => photos.Remove(photo)">Remove @photo.Name</button>
+                    </div>
+                }
+            </div>
             <label class="wf-field">Classifications · separate with commas<input @bind="labels" /></label>
             <div class="wf-actions">
             @foreach (var c in data.Classes)
@@ -76,9 +115,28 @@
             <p>This removes the subject from this world. You cannot undo this here.</p>
             <button class="wf-button" @onclick="() => Delete(target)">Confirm deletion</button>
         }
+        else if (panel == "remove" && changing is { } removal)
+        {
+            var kind = data.Definitions.Single(d => d.Id == removal.DefinitionId);
+            <h3>Remove connection?</h3>
+            <p>@Find(removal.From).Name @kind.Forward @Find(removal.To).Name</p>
+            <p>Both subjects and the relationship type will remain.</p>
+            <button class="wf-button" @onclick="() => Run(() => Store.Disconnect(WorldId, removal))">Confirm removal</button>
+        }
+        else if (panel == "rename" && renaming is { } original)
+        {
+            <h3>Edit relationship</h3>
+            <p>This changes the wording on all @data.Links.Count(e => e.DefinitionId == original.Id) connections of this type in this world.</p>
+            <label class="wf-field">Forward wording<input @bind="forward" maxlength="120" /></label>
+            @if (!original.Symmetric)
+            {
+                <label class="wf-field">Reverse wording<input @bind="inverse" maxlength="120" /></label>
+            }
+            <button class="wf-button" @onclick="() => Run(() => Store.Define(WorldId, forward, inverse, original.Symmetric, original))">Save wording</button>
+        }
         else if (panel == "connect")
         {
-            <h3>Connect @selected?.Name</h3>
+            <h3>@(changing == null ? "Connect" : "Edit connection for") @selected?.Name</h3>
             <label class="wf-field">Relationship
                 <select @bind="direction">
                     <option value="">Choose or define below</option>
@@ -89,6 +147,10 @@
                     }
                 </select>
             </label>
+            @if (data.Definitions.FirstOrDefault(d => d.Id == direction.TrimStart('-')) is { } chosen)
+            {
+                <button class="wf-link" @onclick="() => Rename(chosen)">Edit relationship wording for this world</button>
+            }
             <details open="@(data.Definitions.Count == 0)">
                 <summary>Define a relationship</summary>
                 <label class="wf-field">Forward wording<input @bind="forward" maxlength="120" /></label>
@@ -99,27 +161,42 @@
                 }
                 <button class="wf-link" @onclick="Define">Save relationship type</button>
             </details>
-            <label class="wf-field">Find or name a subject<input @bind="lookup" @bind:event="oninput" maxlength="120" /></label>
-            @if (!string.IsNullOrWhiteSpace(lookup))
+            @if (changing is { } editEdge)
             {
-                var results = Matches(lookup.Trim()).Where(s => s.Id != selected?.Id)
-                    .OrderByDescending(s => s.Name.Equals(lookup.Trim(), StringComparison.OrdinalIgnoreCase))
-                    .Take(6).ToList();
-                @if (results.Count > 0)
-                {
-                    <div class="wf-results">
-                        @foreach (var s in results.Take(5))
+                <label class="wf-field">Connected subject
+                    <select @bind="destination">
+                        @foreach (var item in data.Subjects.Where(x => x.Id != selected?.Id))
                         {
-                            <button class="wf-link" @key="s.Id" @onclick="() => Link(s.Id, null)">@Label(s)</button>
+                            <option value="@item.Id">@Label(item)</option>
                         }
-                        @if (results.Count > 5) { <small>Refine your search for more matches.</small> }
-                    </div>
-                }
-                @if (data.Subjects.Any(s => s.Name.Equals(lookup.Trim(), StringComparison.OrdinalIgnoreCase)))
+                    </select>
+                </label>
+                <button class="wf-button" @onclick="() => SaveConnection(editEdge)">Save connection</button>
+            }
+            else
+            {
+                <label class="wf-field">Find or name a subject<input @bind="lookup" @bind:event="oninput" maxlength="120" /></label>
+                @if (!string.IsNullOrWhiteSpace(lookup))
                 {
-                    <small>This name already exists. Creating another subject will make a separate entry.</small>
+                    var results = Matches(lookup.Trim()).Where(s => s.Id != selected?.Id)
+                        .OrderByDescending(s => s.Name.Equals(lookup.Trim(), StringComparison.OrdinalIgnoreCase))
+                        .Take(6).ToList();
+                    @if (results.Count > 0)
+                    {
+                        <div class="wf-results">
+                            @foreach (var s in results.Take(5))
+                            {
+                                <button class="wf-link" @key="s.Id" @onclick="() => Link(s.Id, null)">@Label(s)</button>
+                            }
+                            @if (results.Count > 5) { <small>Refine your search for more matches.</small> }
+                        </div>
+                    }
+                    @if (data.Subjects.Any(s => s.Name.Equals(lookup.Trim(), StringComparison.OrdinalIgnoreCase)))
+                    {
+                        <small>This name already exists. Creating another subject will make a separate entry.</small>
+                    }
+                    <button class="wf-button" @onclick="() => Link(string.Empty, lookup)">Create “@lookup” and connect</button>
                 }
-                <button class="wf-button" @onclick="() => Link(string.Empty, lookup)">Create “@lookup” and connect</button>
             }
         }
         else if (panel == "ask")
@@ -151,8 +228,9 @@
         }
         <button class="wf-link" @onclick="Close">Cancel</button>
         </div>
+        </dialog>
     }
-    @if (error != null) { <p role="alert">@error</p> }
+    @if (panel == "" && error != null) { <p role="alert">@error</p> }
 
     @if (selected == null && !questions)
     {
@@ -171,7 +249,7 @@
         @foreach (var s in Matches(search).Where(s => filter == "" || s.Classes.Contains(filter)))
         {
             <button class="wf-world" @onclick="() => Select(s)">
-                <strong>@s.Name</strong><span>@s.Summary</span><small>@s.Id[..8]</small>
+                <strong>@s.Name</strong><span class="wf-summary">@s.Summary</span><small>@s.Id[..8]</small>
             </button>
         }
         </div>
@@ -221,6 +299,59 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
     static readonly QuestionState[] States = Enum.GetValues<QuestionState>();
     Atlas? atlas;
     Subject? selected, editing;
+    Connection? changing;
+    Definition? renaming;
+    string destination = "", details = "";
+    List<SubjectImage> photos = [];
+    readonly string dialogId = "editor-" + Genesis.Id();
+    bool opened;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (panel == "") { opened = false; return; }
+        if (opened || Services.GetService(typeof(IJSRuntime)) is not IJSRuntime js) return;
+        opened = true;
+        await using var dialog = await js.InvokeAsync<IJSObjectReference>("document.getElementById", dialogId);
+        await dialog.InvokeVoidAsync("showModal");
+    }
+
+    void KeyDown(KeyboardEventArgs key)
+    {
+        if (key.Key == "Escape") Close();
+    }
+
+    async Task AddImages(InputFileChangeEventArgs args)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            if (args.FileCount + photos.Count > SubjectImage.MaxCount)
+                throw new ArgumentException("Choose up to 10 images in total.");
+            var files = args.GetMultipleFiles(SubjectImage.MaxCount);
+            if (files.Sum(f => f.Size) + photos.Sum(p => p.Bytes.Length) > SubjectImage.MaxBytes)
+                throw new ArgumentException("Images must total 10 MiB or less.");
+            var additions = new List<SubjectImage>();
+            foreach (var file in files)
+            {
+                await using var stream = file.OpenReadStream(SubjectImage.MaxBytes);
+                using var buffer = new MemoryStream();
+                await stream.CopyToAsync(buffer);
+                var photo = new SubjectImage(file.Name, buffer.ToArray());
+                photo.Format();
+                additions.Add(photo);
+            }
+            photos.AddRange(additions);
+        }
+        catch (ArgumentException ex) { error = ex.Message; }
+        catch (Exception ex)
+        {
+            Log.LogWarning(ex, "Image upload failed");
+            error = "Could not read the images. Please select them again.";
+        }
+        finally { busy = false; }
+    }
     Question? decision;
     QuestionState view, next;
     bool busy, questions, symmetric;
@@ -239,19 +370,47 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
     IEnumerable<Question> Visible(QuestionState state) => atlas!.Questions.Where(q =>
         q.State == state && (selected == null || q.Subjects.Contains(selected.Id)));
 
-    void Close() { panel = ""; error = null; operation = Genesis.Id(); }
+    void Close()
+    {
+        panel = ""; error = null; operation = Genesis.Id();
+        photos.Clear(); editing = null;
+    }
     void Browse(bool showQuestions) { Close(); selected = null; questions = showQuestions; view = QuestionState.Open; }
-    void Select(Subject s) { Close(); selected = s; view = QuestionState.Open; }
+    Task Select(Subject s) => Run(async () =>
+    {
+        var images = await Store.Images(WorldId, s);
+        selected = s with { Images = images };
+        view = QuestionState.Open;
+    }, reload: false);
     void Edit(Subject? s)
     {
         Close(); panel = "subject"; editing = s;
+        details = s?.Details ?? ""; photos = [.. s?.Images ?? []];
         name = s?.Name ?? ""; summary = s?.Summary ?? "";
         labels = string.Join(", ", atlas!.Classes.Where(c => s?.Classes.Contains(c.Id) == true).Select(c => c.Name));
     }
     void Connect()
     {
-        Close(); panel = "connect"; direction = forward = inverse = lookup = ""; symmetric = false;
+        Close(); changing = null; panel = "connect"; direction = forward = inverse = lookup = ""; symmetric = false;
     }
+    void ChangeEdge(Connection edge, bool remove)
+    {
+        Connect();
+        changing = edge;
+        if (remove) panel = "remove";
+        var direct = edge.From == selected!.Id;
+        destination = direct ? edge.To : edge.From;
+        var kind = atlas!.Definitions.Single(d => d.Id == edge.DefinitionId);
+        direction = (direct || kind.Symmetric ? "" : "-") + kind.Id;
+    }
+    void Rename(Definition kind)
+    {
+        Close(); panel = "rename"; renaming = kind;
+        forward = kind.Forward; inverse = kind.Inverse;
+    }
+    Task SaveConnection(Connection edge) => Run(() => Store.EditConnection(WorldId, edge, selected!.Id,
+        destination, direction.TrimStart('-'), direction.StartsWith('-')));
+
     void Ask()
     {
         Close(); panel = "ask"; prompt = ""; related = selected == null ? [] : [selected.Id];
@@ -264,7 +423,12 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
     Task Delete(Subject target) => Run(() => Store.DeleteSubject(WorldId, target.Id, target.Revision),
         () => Browse(false));
     Task SaveSubject() => Run(() => Store.SaveSubject(WorldId, editing?.Id ?? operation,
-        editing?.Revision ?? 0, name, summary, Labels()), () => Select(Find(editing?.Id ?? operation)));
+        editing?.Revision ?? 0, name, summary, Labels(), details, photos.ToArray()), () =>
+        {
+            selected = Find(editing?.Id ?? operation);
+            view = QuestionState.Open;
+            Close();
+        });
     Task Define() => Run(() => Store.Define(WorldId, forward, inverse, symmetric), () =>
     {
         direction = atlas!.Definitions.First(d => d.Symmetric == symmetric &&
@@ -277,7 +441,7 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
     Task SaveDecision() => Run(() => Store.Decide(WorldId, decision!.Id, decision.Revision, next, answer, reason),
         () => { Close(); view = next; });
 
-    async Task Run(Func<Task> change, Action? done = null)
+    async Task Run(Func<Task> change, Action? done = null, bool reload = true)
     {
         if (busy) return;
         busy = true;
@@ -285,9 +449,21 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
         try
         {
             await change();
-            atlas = await Store.Read(WorldId);
-            if (selected != null) selected = atlas.Subjects.SingleOrDefault(s => s.Id == selected.Id);
-            if (done == null) Close(); else done();
+            if (reload)
+            {
+                var previous = selected;
+                atlas = await Store.Read(WorldId);
+                selected = atlas.Subjects.SingleOrDefault(s => s.Id == previous?.Id);
+                if (done == null) Close(); else done();
+                if (selected is { } current)
+                {
+                    selected = null;
+                    var images = previous?.Id == current.Id && previous.Revision == current.Revision
+                        ? previous.Images : await Store.Images(WorldId, current);
+                    selected = current with { Images = images };
+                }
+            }
+            else Close();
         }
         catch (ArgumentException ex) { error = ex.Message; }
         catch (UnauthorizedAccessException) { error = "Contribution unavailable. Check your Campus participation and sign-in."; }
