@@ -31,11 +31,25 @@ public sealed class WorldForgePackage : IInstitutionPluginPackage
     public IReadOnlyCollection<IInstitutionFactory> GetFactories() => [new WorldForgeFactory()];
 }
 
-public sealed class WorldForgeFactory : IInstitutionFactory
+public sealed class WorldForgeFactory : IInstitutionFactory, IInstitutionQueries
 {
+    private static readonly CapabilityDefinition Catalogue =
+        new("worlds", "List world identifiers, names and lifecycle phases.");
+
+    public IReadOnlyCollection<InstitutionQuery> Queries { get; } =
+    [
+        new(Catalogue, "WorldSummary[]", "campus:world:read", async (services, actor, ct) =>
+        {
+            var worlds = await services.GetRequiredService<IWorldCatalogue>().ListAsync(ct);
+            // Only catalogue metadata is shared. Never serialize founder identities or Genesis material.
+            return worlds.Select(w => new { id = w.Id, name = w.Name, phase = w.Phase.ToString() }).ToArray();
+        })
+    ];
+
     public Type ContractType => typeof(IWorldForge);
     public IInstitutionTemplate Template { get; } = InstitutionTemplateBuilder.Create()
         .WithDescriptor("World Forge", new Version(0, 1, 0), "Collaborative creation and stewardship of persistent fictional worlds.")
+        .AddCapability(Catalogue)
         .AddResource(new ResourceDefinition("World Forge storage", "knowledge", "World identities, founding premises and provenance."))
         .Build();
     public IInstitutionManifest Manifest => Template.Descriptor;

@@ -19,3 +19,11 @@ World Forge owns its world registry in an institution-scoped MongoDB knowledge r
 The Razor module exposes the standard institution plugin package and authenticated routes under /world-forge. It is independently pinned in the Campus module registry, with institution and binding documents under institution/.
 
 Campus enables the module using WorldForge__Enabled=true when scoped MongoDB configuration is available. WorldForge__MongoDb__Host, Port, DatabaseName, Username, Password and AuthenticationDatabase are institution-owned settings (use the existing provisioning process; do not commit credentials). The binding provisions the forge-worlds database. The initial admin catalogue entry provisions that resource; installation-specific consumer delivery and host activation are a separate operational step.
+
+## Campus capability pilot
+
+The factory publishes the read-only `world-forge.worlds` query through its institution template and query contract. It requires active World Forge participation and the effective `campus:world:read` realm permission. Results contain only world ID, name and lifecycle phase.
+
+Game Room belongs to World Forge. Future campaign and session operations use the same institution and World Forge participant identity, with separate campaign roles and visibility rules. No Game Room operations are advertised by this pilot.
+
+Proposed Keycloak groups for Game Room are `world-gm` and `world-player`. Treat them as eligibility only. Require an active assignment in the specific campaign before returning GM material or a player's private character information. Neither group implies creator or contributor access. Neither group is provisioned or checked by the catalogue pilot.

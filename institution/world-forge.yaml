@@ -7,7 +7,10 @@ dependencies: []
 domains: []
 organizations: []
 roles: []
-capabilities: []
+capabilities:
+  - id: worlds
+    name: Worlds
+    description: List world identifiers, names and lifecycle phases.
 resources:
   - id: knowledge
     name: World Forge storage
