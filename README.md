@@ -6,7 +6,7 @@ The World Forge is an institution of the Aetheric Forge for collaborative creati
 
 ## Institutional bootstrap
 
-The initial release provides an authenticated world catalogue, founding workflow and world detail view. Every world has an independent identifier, founding premise and authenticated founder provenance; it begins in Genesis. Incubation, Emergence and Continuity are named lifecycle phases, not yet transitions or governance mechanisms. Foundership is attribution, not perpetual authority. The initial catalogue is shared with authenticated Campus members. Collaborative editing, stewardship, canon resolution, contributions, simulation and the Game Room are subsequent design work.
+The initial release provides an authenticated world catalogue, founding workflow and world detail view. Every world has an independent identifier, founding premise and authenticated founder provenance; it begins in Genesis. Incubation, Emergence and Continuity are named lifecycle phases, not yet transitions or governance mechanisms. Foundership is attribution, not perpetual authority. The initial catalogue is shared with authenticated Campus members. Genesis supports collaborative editing through Campus participation and the contributor policy. See [Genesis workspace](GENESIS.md) for the creative workflow, storage and verification. Stewardship, canon resolution, contributions, simulation and the Game Room are subsequent design work.
 
 World Forge owns its world registry in an institution-scoped MongoDB knowledge resource, using the provisioner's existing MongoDB resource model. Library remains the canonical knowledge institution; World Forge does not copy or modify Library records. No campaign is required to found a world.
 

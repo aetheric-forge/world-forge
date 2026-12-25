@@ -51,6 +51,7 @@ public sealed class WorldForgeFactory : IInstitutionFactory
         services.AddKeyedSingleton<IMongoClient>("WorldForge", (_, _) => new MongoClient(options.ToConnectionString()));
         services.AddKeyedSingleton<IMongoDatabase>("WorldForge", (sp, _) =>
             sp.GetRequiredKeyedService<IMongoClient>("WorldForge").GetDatabase(options.DatabaseName));
+        services.AddScoped<GenesisWorkspace>();
         services.AddSingleton<IWorldCatalogue>(sp =>
             new MongoWorldCatalogue(sp.GetRequiredKeyedService<IMongoDatabase>("WorldForge")));
         services.AddKeyedSingleton<IWorldForge>("WorldForge", (sp, _) =>

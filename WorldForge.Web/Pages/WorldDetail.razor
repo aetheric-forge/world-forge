@@ -20,6 +20,10 @@ else
         <h2>Founding premise</h2>
         <p>@world.Premise</p>
     </section>
+    @if (world.Phase == WorldPhase.Genesis)
+    {
+        <CreativeWorkspace @key="world.Id" WorldId="@world.Id" />
+    }
 }
 @code {
     [Parameter] public string Id { get; set; } = "";

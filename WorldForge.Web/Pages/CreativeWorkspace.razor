@@ -1,0 +1,266 @@
+@inject WorldForge.Web.Persistence.GenesisWorkspace Store
+@inject ILogger<CreativeWorkspace> Log
+
+<section class="wf-creative" aria-label="Creative workspace">
+@if (atlas is { } data)
+{
+    <fieldset disabled="@busy">
+    <nav class="wf-actions" aria-label="Explore this world">
+        <button class="wf-link" @onclick="() => Browse(false)">Subjects · @data.Subjects.Count</button>
+        <button class="wf-link" @onclick="() => Browse(true)">Creative questions · @data.Questions.Count</button>
+        @if (data.Editable)
+        {
+            <button class="wf-button" @onclick="() => Edit(null)">New subject</button>
+            <button class="wf-button" @onclick="Ask">Ask a question</button>
+        }
+        else { <a href="/campus/identity">Participation and identity →</a> }
+    </nav>
+
+    @if (selected is { } subject)
+    {
+        <div class="wf-actions">
+            <h2>@subject.Name</h2>
+            @if (data.Editable)
+            {
+                <button class="wf-link" @onclick="() => Edit(subject)">Edit subject</button>
+                <button class="wf-link" @onclick="Connect">+ Connect</button>
+            }
+        </div>
+        <p>@subject.Summary</p>
+        <div class="wf-phase">@string.Join(" · ", data.Classes.Where(c => subject.Classes.Contains(c.Id)).Select(c => c.Name))</div>
+        <h3>Connections</h3>
+        @foreach (var edge in data.Links.Where(e => e.From == subject.Id || e.To == subject.Id))
+        {
+            var kind = data.Definitions.Single(d => d.Id == edge.DefinitionId);
+            var direct = edge.From == subject.Id;
+            var other = Find(direct ? edge.To : edge.From);
+            <p>@(direct ? kind.Forward : kind.Inverse)
+                <button class="wf-link" @onclick="() => Select(other)">@Label(other) →</button></p>
+        }
+    }
+
+    @if (panel != "")
+    {
+        <div class="wf-form wf-premise">
+        @if (panel == "subject")
+        {
+            <h3>@(editing == null ? "New subject" : "Edit subject")</h3>
+            <label class="wf-field">Name<input maxlength="120" @bind="name" /></label>
+            <label class="wf-field">Summary · optional<input maxlength="250" @bind="summary" /></label>
+            <label class="wf-field">Classifications · separate with commas<input @bind="labels" /></label>
+            <div class="wf-actions">
+            @foreach (var c in data.Classes)
+            {
+                <button class="wf-link" @onclick="() => AddLabel(c.Name)">@c.Name</button>
+            }
+            </div>
+            <button class="wf-button" @onclick="SaveSubject">Save subject</button>
+        }
+        else if (panel == "connect")
+        {
+            <h3>Connect @selected?.Name</h3>
+            <label class="wf-field">Relationship
+                <select @bind="direction">
+                    <option value="">Choose or define below</option>
+                    @foreach (var d in data.Definitions)
+                    {
+                        <option value="@d.Id">@d.Forward</option>
+                        @if (!d.Symmetric) { <option value="@("-" + d.Id)">@d.Inverse</option> }
+                    }
+                </select>
+            </label>
+            <details open="@(data.Definitions.Count == 0)">
+                <summary>Define a relationship</summary>
+                <label class="wf-field">Forward wording<input @bind="forward" maxlength="120" /></label>
+                <label><input type="checkbox" @bind="symmetric" /> Same in both directions</label>
+                @if (!symmetric)
+                {
+                    <label class="wf-field">Reverse wording<input @bind="inverse" maxlength="120" /></label>
+                }
+                <button class="wf-link" @onclick="Define">Save relationship type</button>
+            </details>
+            <label class="wf-field">Find or name a subject<input @bind="lookup" @bind:event="oninput" maxlength="120" /></label>
+            @foreach (var s in Matches(lookup).Take(12))
+            {
+                <button class="wf-link" @onclick="() => Link(s.Id, null)">Connect to @Label(s)</button>
+            }
+            @if (!string.IsNullOrWhiteSpace(lookup))
+            {
+                <button class="wf-button" @onclick="() => Link(string.Empty, lookup)">Create “@lookup” and connect</button>
+            }
+        }
+        else if (panel == "ask")
+        {
+            <label class="wf-field">What would you like to explore?<input maxlength="500" @bind="prompt" /></label>
+            <label class="wf-field">Related subjects · optional
+                <select multiple @bind="related">
+                    @foreach (var s in data.Subjects) { <option value="@s.Id">@Label(s)</option> }
+                </select>
+            </label>
+            <button class="wf-button" @onclick="SaveQuestion">Ask this question</button>
+        }
+        else if (decision is { } q)
+        {
+            <h3>@q.Text</h3>
+            <label class="wf-field">Change from @q.State to
+                <select @bind="next">
+                    @foreach (var state in States.Where(s => s != q.State)) { <option value="@state">@state</option> }
+                </select>
+            </label>
+            @if (next == QuestionState.Resolved)
+            {
+                <label class="wf-field">Answer<input maxlength="500" @bind="answer" /></label>
+            }
+            <label class="wf-field">Reason @(next == QuestionState.Reserved || q.State == QuestionState.Reserved ? "· required" : "")
+                <input maxlength="500" @bind="reason" />
+            </label>
+            <button class="wf-button" @onclick="SaveDecision">Record decision</button>
+        }
+        <button class="wf-link" @onclick="Close">Cancel</button>
+        </div>
+    }
+    @if (error != null) { <p role="alert">@error</p> }
+
+    @if (selected == null && !questions)
+    {
+        <h2>Explore subjects</h2>
+        <div class="wf-grid">
+            <label class="wf-field">Search by name or summary<input type="search" @bind="search" @bind:event="oninput" /></label>
+            <label class="wf-field">Classification
+                <select @bind="filter">
+                    <option value="">All classifications</option>
+                    @foreach (var c in data.Classes) { <option value="@c.Id">@c.Name</option> }
+                </select>
+            </label>
+        </div>
+        @if (data.Subjects.Count == 0) { <p>This world is ready for its first subject.</p> }
+        <div class="wf-grid">
+        @foreach (var s in Matches(search).Where(s => filter == "" || s.Classes.Contains(filter)))
+        {
+            <button class="wf-world" @onclick="() => Select(s)">
+                <strong>@s.Name</strong><span>@s.Summary</span><small>@s.Id[..8]</small>
+            </button>
+        }
+        </div>
+    }
+    else
+    {
+        <h2>Creative questions</h2>
+        <div class="wf-actions">
+            @foreach (var state in States)
+            {
+                <button class="wf-link" aria-pressed="@(state == view)" @onclick="() => view = state">@state · @Visible(state).Count()</button>
+            }
+        </div>
+        @if (!Visible(view).Any()) { <p>No questions in this state.</p> }
+        @foreach (var q in Visible(view))
+        {
+            <article class="wf-premise">
+                <h3>@q.Text</h3>
+                @if (q.History.Last().Answer != "") { <p>@q.History.Last().Answer</p> }
+                <div class="wf-actions">
+                @foreach (var id in q.Subjects)
+                {
+                    var item = Find(id);
+                    <button class="wf-link" @onclick="() => Select(item)">@item.Name →</button>
+                }
+                @if (data.Editable) { <button class="wf-link" @onclick="() => Decide(q)">Change state</button> }
+                </div>
+                <details>
+                    <summary>Decision history</summary>
+                    @foreach (var h in q.History.Reverse())
+                    {
+                        <p><strong>@h.State</strong> · @h.Actor.At.ToString("u") · Principal @h.Actor.Principal</p>
+                        @if (h.Answer != "") { <p>Answer · @h.Answer</p> }
+                        @if (h.Reason != "") { <p>Reason · @h.Reason</p> }
+                    }
+                </details>
+            </article>
+        }
+    }
+    </fieldset>
+}
+else { <p role="status">@(error ?? "Opening workspace…")</p> }
+</section>
+
+@code {
+    [Parameter] public string WorldId { get; set; } = "";
+    static readonly QuestionState[] States = Enum.GetValues<QuestionState>();
+    Atlas? atlas;
+    Subject? selected, editing;
+    Question? decision;
+    QuestionState view, next;
+    bool busy, questions, symmetric;
+    string? error;
+    string search = "", filter = "", panel = "", operation = "", name = "", summary = "", labels = "";
+    string direction = "", forward = "", inverse = "", lookup = "", prompt = "", answer = "", reason = "";
+    string[] related = [];
+
+    protected override Task OnInitializedAsync() => Run(() => Task.CompletedTask);
+    Subject Find(string id) => atlas!.Subjects.Single(s => s.Id == id);
+    IEnumerable<Subject> Matches(string term) => atlas!.Subjects.Where(s =>
+        s.Name.Contains(term, StringComparison.OrdinalIgnoreCase) || s.Summary.Contains(term, StringComparison.OrdinalIgnoreCase));
+    string Label(Subject s) => $"{s.Name} · {s.Summary} ({s.Id[..8]})";
+    void AddLabel(string value) => labels = string.Join(", ", Labels().Append(value).Distinct());
+    string[] Labels() => labels.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+    IEnumerable<Question> Visible(QuestionState state) => atlas!.Questions.Where(q =>
+        q.State == state && (selected == null || q.Subjects.Contains(selected.Id)));
+
+    void Close() { panel = ""; error = null; operation = Genesis.Id(); }
+    void Browse(bool showQuestions) { Close(); selected = null; questions = showQuestions; view = QuestionState.Open; }
+    void Select(Subject s) { Close(); selected = s; view = QuestionState.Open; }
+    void Edit(Subject? s)
+    {
+        Close(); panel = "subject"; editing = s;
+        name = s?.Name ?? ""; summary = s?.Summary ?? "";
+        labels = string.Join(", ", atlas!.Classes.Where(c => s?.Classes.Contains(c.Id) == true).Select(c => c.Name));
+    }
+    void Connect()
+    {
+        Close(); panel = "connect"; direction = forward = inverse = lookup = ""; symmetric = false;
+    }
+    void Ask()
+    {
+        Close(); panel = "ask"; prompt = ""; related = selected == null ? [] : [selected.Id];
+    }
+    void Decide(Question q)
+    {
+        Close(); panel = "decision"; decision = q; next = States.First(s => s != q.State); answer = reason = "";
+    }
+
+    Task SaveSubject() => Run(() => Store.SaveSubject(WorldId, editing?.Id ?? operation,
+        editing?.Revision ?? 0, name, summary, Labels()), () => Select(Find(editing?.Id ?? operation)));
+    Task Define() => Run(() => Store.Define(WorldId, forward, inverse, symmetric), () =>
+    {
+        direction = atlas!.Definitions.First(d => d.Symmetric == symmetric &&
+            d.Forward.Equals(forward.Trim(), StringComparison.OrdinalIgnoreCase) &&
+            (symmetric || d.Inverse.Equals(inverse.Trim(), StringComparison.OrdinalIgnoreCase))).Id;
+    });
+    Task Link(string id, string? create) => Run(() => Store.Connect(WorldId, operation, selected!.Id,
+        direction.TrimStart('-'), direction.StartsWith('-'), id, create));
+    Task SaveQuestion() => Run(() => Store.Ask(WorldId, operation, prompt, related), () => Browse(true));
+    Task SaveDecision() => Run(() => Store.Decide(WorldId, decision!.Id, decision.Revision, next, answer, reason),
+        () => { Close(); view = next; });
+
+    async Task Run(Func<Task> change, Action? done = null)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            await change();
+            atlas = await Store.Read(WorldId);
+            if (selected != null) selected = Find(selected.Id);
+            if (done == null) Close(); else done();
+        }
+        catch (ArgumentException ex) { error = ex.Message; }
+        catch (UnauthorizedAccessException) { error = "Contribution unavailable. Check your Campus participation and sign-in."; }
+        catch (Exception ex)
+        {
+            Log.LogError(ex, "Genesis operation failed in {World}", WorldId);
+            error = "Could not confirm the result. Retry without changing the draft or refresh to check what was saved.";
+        }
+        finally { busy = false; }
+    }
+}

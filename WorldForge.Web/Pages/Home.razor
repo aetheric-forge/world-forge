@@ -8,7 +8,9 @@
         <h1>World Forge</h1>
         <p>Where worlds take on a life of their own.</p>
     </div>
-    <a class="wf-button" href="/world-forge/worlds/new">Found a world</a>
+    <AuthorizeView Policy="WorldForge.Create">
+        <a class="wf-button" href="/world-forge/worlds/new">Found a world</a>
+    </AuthorizeView>
 </section>
 <section aria-label="World catalogue">
     <h2>Worlds</h2>
@@ -25,7 +27,9 @@
         <div class="wf-empty">
             <h3>No worlds have been founded yet.</h3>
             <p>Every world begins with a premise. Establish the foundations for a world that others can build upon.</p>
-            <a href="/world-forge/worlds/new">Found the first world</a>
+            <AuthorizeView Policy="WorldForge.Create">
+                <a href="/world-forge/worlds/new">Found the first world</a>
+            </AuthorizeView>
         </div>
     }
     else
