@@ -4,7 +4,9 @@
         <a class="wf-brand" href="/world-forge">World Forge</a>
         <nav aria-label="World Forge navigation">
             <a href="/world-forge">Worlds</a>
-            <a href="/world-forge/worlds/new">Found a world</a>
+            <AuthorizeView Policy="WorldForge.Create">
+                <a href="/world-forge/worlds/new">Found a world</a>
+            </AuthorizeView>
         </nav>
         <a class="wf-return" href="/">← Forge Campus</a>
     </aside>

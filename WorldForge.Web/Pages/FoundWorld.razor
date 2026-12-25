@@ -1,5 +1,7 @@
 @page "/world-forge/worlds/new"
 @rendermode InteractiveServer
+@attribute [Authorize(Policy = "WorldForge.Create")]
+@inject IAuthorizationService Authorization
 @inject IWorldCatalogue Catalogue
 @inject AuthenticationStateProvider Auth
 @inject NavigationManager Navigation
@@ -9,7 +11,7 @@
 <PageTitle>Found a world · World Forge</PageTitle>
 <a class="wf-link" href="/world-forge">← Worlds</a>
 <h1>Found a world</h1>
-<p>Establish an identity and a founding premise. Your world will be discoverable by authenticated Campus members.</p>
+<p>Establish an identity and a founding premise. Your world will be discoverable by Campus members with read access.</p>
 <form class="wf-form" @onsubmit="Create" @onsubmit:preventDefault>
     <label class="wf-field">World name
         <input required maxlength="120" @bind="name" />
@@ -34,6 +36,11 @@
         try
         {
             var user = (await Auth.GetAuthenticationStateAsync()).User;
+            if (!(await Authorization.AuthorizeAsync(user, "WorldForge.Create")).Succeeded)
+            {
+                error = "Founding requires active World Forge participation and the world-creator group.";
+                return;
+            }
             var subject = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             var scheme = user.FindFirst("forge:identity-scheme")?.Value;
             if (user.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(subject) || string.IsNullOrWhiteSpace(scheme))
