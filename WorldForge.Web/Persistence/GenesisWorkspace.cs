@@ -47,6 +47,10 @@ public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDat
         if (transactions != null) return actor;
         var hello = await db.RunCommandAsync<BsonDocument>(new BsonDocument("hello", 1));
         await subjects.Indexes.CreateOneAsync(new CreateIndexModel<Subject>(Builders<Subject>.IndexKeys.Ascending(x => x.WorldId).Ascending(x => x.Name)));
+        await definitions.Indexes.CreateOneAsync(new CreateIndexModel<Definition>(
+            Builders<Definition>.IndexKeys.Ascending(x => x.WordingKey),
+            new CreateIndexOptions<Definition> { Unique = true,
+                PartialFilterExpression = Builders<Definition>.Filter.Type(x => x.WordingKey, BsonType.String) }));
         await links.Indexes.CreateManyAsync([
             new(Builders<Connection>.IndexKeys.Ascending(x => x.WorldId).Ascending(x => x.From)
                 .Ascending(x => x.To).Ascending(x => x.DefinitionId), new() { Unique = true }),
@@ -66,7 +70,8 @@ public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDat
         var prompts = await questions.Find(x => x.WorldId == world).ToListAsync();
         var referenced = edges.Select(e => e.From).Concat(edges.Select(e => e.To))
             .Concat(prompts.SelectMany(q => q.Subjects)).ToHashSet();
-        var entries = await subjects.Find(x => x.WorldId == world).SortBy(x => x.Name).ToListAsync();
+        var entries = await subjects.Find(x => x.WorldId == world).SortBy(x => x.Name)
+            .Project<Subject>(Builders<Subject>.Projection.Exclude(x => x.Images)).ToListAsync();
         entries.RemoveAll(s => s.Deleted != null && !referenced.Contains(s.Id));
         return new(entries,
             await classes.Find(x => x.WorldId == world).SortBy(x => x.Name).ToListAsync(),
@@ -116,11 +121,29 @@ public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDat
         if (result.MatchedCount != 1) throw new ArgumentException("Another contributor made a change. Copy your draft and refresh.");
     }
 
-    public async Task SaveSubject(string world, string id, int revision, string name, string summary, string[] labels)
+    public async Task<SubjectImage[]> Images(string world, Subject subject)
+    {
+        await Access(world);
+        var current = await subjects.Find(x => x.WorldId == world && x.Id == subject.Id &&
+            x.Revision == subject.Revision).FirstOrDefaultAsync();
+        return current?.Images ?? throw new ArgumentException("Subject changed. Refresh to load images.");
+    }
+
+    public async Task SaveSubject(string world, string id, int revision, string name, string summary, string[] labels,
+        string? details = null, SubjectImage[]? images = null)
     {
         var actor = await Write(world);
         name = Line(name);
-        summary = Line(summary, 250, false);
+        summary = summary.ReplaceLineEndings("\n").Trim();
+        if (summary.Length > 250 || summary.Count(c => c == '\n') > 2 || summary.Any(c => char.IsControl(c) && c != '\n'))
+            throw new ArgumentException("Use up to three lines and 250 characters for the summary.");
+        if (details?.Length > 50000) throw new ArgumentException("Use at most 50,000 characters for details.");
+        if (images != null)
+        {
+            if (images.Length > SubjectImage.MaxCount || images.Sum(i => i.Bytes.LongLength) > SubjectImage.MaxBytes)
+                throw new ArgumentException("Use up to 10 images totaling 10 MiB.");
+            foreach (var image in images) image.Format();
+        }
         var names = labels.Select(n => Line(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var ids = names.Select(n => Hash(world, n.ToUpperInvariant())).ToArray();
         var previous = revision == 0 ? null : await subjects.Find(x => x.WorldId == world && x.Id == id
@@ -133,19 +156,77 @@ public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDat
                 .SetOnInsert(x => x.Created, actor).SetOnInsert(x => x.Request, key), new UpdateOptions { IsUpsert = true });
         }
         if (previous == null)
-            await Insert(subjects, new(id, world, actor, Hash(name, summary, ids), name, summary, ids, 1, actor));
+            await Insert(subjects, new(id, world, actor, Hash(name, summary, ids, details ?? "", images ?? []), name, summary, ids, 1, actor)
+                { Details = details ?? "", Images = images ?? [] });
         else await Replace(subjects, previous with { Name = name, Summary = summary, Classes = ids,
+            Details = details ?? previous.Details, Images = images ?? previous.Images,
             Updated = actor, Revision = revision + 1 }, revision);
     }
 
-    public async Task Define(string world, string forward, string inverse, bool symmetric)
+    public async Task Define(string world, string forward, string inverse, bool symmetric, Definition? original = null)
     {
         var actor = await Write(world);
         forward = Line(forward);
         inverse = symmetric ? forward : Line(inverse);
-        var id = Hash(world, forward.ToUpperInvariant(), inverse.ToUpperInvariant(), symmetric);
-        if (await definitions.Find(x => x.WorldId == world && x.Id == id).AnyAsync()) return;
-        await Insert(definitions, new(id, world, actor, id, forward, inverse, symmetric));
+        var key = Hash(world, forward.ToUpperInvariant(), inverse.ToUpperInvariant(), symmetric);
+        // Legacy IDs were derived from wording. Keep them stable for all existing links.
+        var match = await definitions.Find(x => x.WorldId == world &&
+            (x.WordingKey == key || (x.WordingKey == null && x.Id == key))).FirstOrDefaultAsync();
+        if (match != null && match.Id != original?.Id)
+        {
+            if (original == null) return;
+            throw new ArgumentException("That relationship already exists.");
+        }
+        try
+        {
+            if (original == null)
+            {
+                await definitions.InsertOneAsync(new Definition(Id(), world, actor, key, forward, inverse, symmetric)
+                    { WordingKey = key });
+                return;
+            }
+            if (original.Symmetric != symmetric) throw new ArgumentException("Choose a different relationship to change symmetry.");
+            var result = await definitions.UpdateOneAsync(x => x.WorldId == world && x.Id == original.Id &&
+                x.Forward == original.Forward && x.Inverse == original.Inverse && x.Symmetric == symmetric,
+                Builders<Definition>.Update.Set(x => x.Forward, forward).Set(x => x.Inverse, inverse)
+                    .Set(x => x.WordingKey, key).Set(x => x.Updated, actor));
+            if (result.MatchedCount == 0) throw new ArgumentException("Relationship changed. Refresh.");
+        }
+        catch (MongoWriteException e) when (e.WriteError.Category == ServerErrorCategory.DuplicateKey)
+        {
+            throw new ArgumentException("That relationship already exists. Refresh.");
+        }
+    }
+
+    static FilterDefinition<Connection> Unchanged(string world, Connection edge) =>
+        Builders<Connection>.Filter.Where(x => x.WorldId == world && x.Id == edge.Id &&
+            x.From == edge.From && x.To == edge.To && x.DefinitionId == edge.DefinitionId);
+
+    public async Task Disconnect(string world, Connection edge)
+    {
+        await Write(world);
+        if ((await links.DeleteOneAsync(Unchanged(world, edge))).DeletedCount == 0)
+            throw new ArgumentException("Connection changed. Refresh.");
+    }
+
+    public async Task EditConnection(string world, Connection edge, string from, string target, string definition, bool inverse)
+    {
+        var actor = await Write(world);
+        if (from == target || (edge.From != from && edge.To != from)) throw new ArgumentException("Choose another subject.");
+        await CheckSubjects(world, [from, target]);
+        var kind = await definitions.Find(x => x.WorldId == world && x.Id == definition).FirstOrDefaultAsync()
+            ?? throw new ArgumentException("Choose a relationship.");
+        var (a, b) = kind.Orient(from, target, inverse);
+        try
+        {
+            var result = await links.UpdateOneAsync(Unchanged(world, edge), Builders<Connection>.Update
+                .Set(x => x.From, a).Set(x => x.To, b).Set(x => x.DefinitionId, definition).Set(x => x.Updated, actor));
+            if (result.MatchedCount == 0) throw new ArgumentException("Connection changed. Refresh.");
+        }
+        catch (MongoWriteException e) when (e.WriteError.Category == ServerErrorCategory.DuplicateKey)
+        {
+            throw new ArgumentException("This connection already exists.");
+        }
     }
 
     async Task CheckSubjects(string world, string[] ids)

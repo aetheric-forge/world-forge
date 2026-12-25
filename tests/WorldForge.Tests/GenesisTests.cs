@@ -32,6 +32,17 @@ public class GenesisTests
         Assert.Throws<ArgumentException>(() => Line(new string('a', 251), 250));
     }
 
+    [Fact]
+    public void SubjectMarkdownFormatsTextWithoutActiveContent()
+    {
+        var html = SubjectMarkdown.Render("**Vale** <script>alert(1)</script> [bad](javascript:evil) <javascript:evil> ![remote](https://example.com/img)");
+        Assert.Contains("<strong>Vale</strong>", html);
+        Assert.DoesNotContain("<script", html);
+        Assert.DoesNotContain("href=\"javascript:", html);
+        Assert.DoesNotContain("<img", html);
+        Assert.Throws<ArgumentException>(() => new SubjectImage("fake.png", [1, 2, 3]).Format());
+    }
+
     sealed class Auth : AuthenticationStateProvider
     {
         public override Task<AuthenticationState> GetAuthenticationStateAsync() =>
@@ -151,7 +162,39 @@ public class GenesisTests
             var resolved = (await service.Read(w)).Questions.Single(item => item.Text == "Who works there?");
             Assert.Equal("The miller", resolved.History.Last().Answer);
             Assert.Equal("Agreed by contributors", resolved.History.Last().Reason);
+            var saved = (await service.Read(w)).Subjects.Single(s => s.Id == operation);
+            var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=");
+            await Assert.ThrowsAsync<ArgumentException>(() => service.SaveSubject(w, operation, saved.Revision,
+                saved.Name, "a\nb\nc\nd", []));
+            await service.SaveSubject(w, operation, saved.Revision, saved.Name, "a\r\nb\nc", [], "**Mill**",
+                [new("a.png", png), new("b.png", png)]);
+            var rich = (await service.Read(w)).Subjects.Single(s => s.Id == operation);
+            Assert.Equal("a\nb\nc", rich.Summary);
+            Assert.Equal("**Mill**", rich.Details);
+            Assert.Empty(rich.Images);
+            var images = await service.Images(w, rich);
+            Assert.Equal(2, images.Length);
+            Assert.Equal(png, images[1].Bytes);
+            await service.SaveSubject(w, operation, rich.Revision, rich.Name, rich.Summary, [], images: []);
+            Assert.Empty(await service.Images(w, (await service.Read(w)).Subjects.Single(s => s.Id == operation)));
+
+            var original = atlas.Definitions.Single(d => d.Id == kind);
+            await service.Define(w, "includes", "part of", false, original);
+            await Assert.ThrowsAsync<ArgumentException>(() => service.Define(w, "stale", "edit", false, original));
+            await service.Define(w, "contains", "inside", false);
+            var updated = await service.Read(w);
+            Assert.Equal("part of", updated.Definitions.Single(d => d.Id == kind).Inverse);
+            Assert.NotEqual(kind, updated.Definitions.Single(d => d.Forward == "contains").Id);
+            var edge = updated.Links.Single(e => e.DefinitionId == kind);
+            await Assert.ThrowsAsync<ArgumentException>(() => service.EditConnection(w, edge, start, operation, friendship, true));
+            await service.EditConnection(w, edge, operation, start, kind, false);
+            await Assert.ThrowsAsync<ArgumentException>(() => service.Disconnect(w, edge));
+            var reversed = (await service.Read(w)).Links.Single(e => e.Id == edge.Id);
+            Assert.Equal(operation, reversed.From);
+            await service.Disconnect(w, reversed);
+            Assert.DoesNotContain((await service.Read(w)).Links, e => e.Id == edge.Id);
             allowed = false;
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.Disconnect(w, reversed));
             Assert.False((await service.Read(w)).Editable);
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.Ask(w, Id(), "Why?", []));
         }

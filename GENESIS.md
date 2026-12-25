@@ -6,7 +6,11 @@ Open a Genesis world from the catalogue. Campus readers can search names and sum
 
 Request a Human Principal through **My institutional identity** on Campus if necessary. Request World Forge participation separately. The host checks world-creator for founding and world-contributor for editing. Both require active participation. Authenticated readers can explore by default. If WorldForge__RequireVisitorGroup=true, they need world-visitor or either write group. Foundership and External Relations admission confer no editing privileges.
 
-Create a subject with just a name. Add an optional single-line summary (250 characters) and comma-separated classifications. Namesakes are valid. From a subject, choose **Connect**, select either wording of a relationship or define one, then search for an existing subject or explicitly create another. Symmetric connections have one wording. Classification and relationship vocabulary belongs to the world.
+Create a subject with just a name. The subject dialog accepts a summary of up to three lines (250 characters total), comma-separated classifications and Markdown details with a preview. Attach up to ten PNG, JPEG or WebP images totaling 10 MiB. Images appear in a gallery visible to all world readers. Save the subject to apply additions or removals. Markdown supports HTTP and HTTPS links. Raw HTML and embedded remote images are disabled.
+
+Use **Edit connection** to change the other subject, relationship or direction. **Remove** asks for confirmation and leaves both subjects intact. **Edit relationship** changes the wording everywhere that type is used in this world. To rename an unused type, choose it under **Connect** and edit its wording.
+
+ Namesakes are valid. From a subject, choose **Connect**, select either wording of a relationship or define one, then search for an existing subject or explicitly create another. Symmetric connections have one wording. Classification and relationship vocabulary belongs to the world.
 
 Ask a question about the world or select multiple subjects. Open invites exploration, Deferred postpones it, Reserved deliberately preserves uncertainty and Resolved records an answer. Explain every transition into or out of Reserved. A resolution can keep a concise answer separate from its rationale. History retains both after reopening. None of these actions establishes what inhabitants know.
 
