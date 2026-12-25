@@ -61,13 +61,30 @@ public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDat
     public async Task<Atlas> Read(string world)
     {
         var actor = await Access(world);
-        // Read references before their targets. Targets cannot be deleted.
+        // Keep targets visible if a concurrent reference raced a soft deletion.
         var edges = await links.Find(x => x.WorldId == world).ToListAsync();
         var prompts = await questions.Find(x => x.WorldId == world).ToListAsync();
-        return new(await subjects.Find(x => x.WorldId == world).SortBy(x => x.Name).ToListAsync(),
+        var referenced = edges.Select(e => e.From).Concat(edges.Select(e => e.To))
+            .Concat(prompts.SelectMany(q => q.Subjects)).ToHashSet();
+        var entries = await subjects.Find(x => x.WorldId == world).SortBy(x => x.Name).ToListAsync();
+        entries.RemoveAll(s => s.Deleted != null && !referenced.Contains(s.Id));
+        return new(entries,
             await classes.Find(x => x.WorldId == world).SortBy(x => x.Name).ToListAsync(),
             await definitions.Find(x => x.WorldId == world).SortBy(x => x.Forward).ToListAsync(),
             edges, prompts, actor != null);
+    }
+
+    public async Task DeleteSubject(string world, string id, int revision)
+    {
+        var actor = await Write(world);
+        if (await links.Find(x => x.WorldId == world && (x.From == id || x.To == id)).AnyAsync()
+            || await questions.Find(x => x.WorldId == world && x.Subjects.Contains(id)).AnyAsync())
+            throw new ArgumentException("This subject is used in a connection or question and cannot be deleted.");
+
+        var result = await subjects.UpdateOneAsync(x => x.WorldId == world && x.Id == id
+            && x.Revision == revision && x.Deleted == null,
+            Builders<Subject>.Update.Set(x => x.Deleted, actor).Inc(x => x.Revision, 1));
+        if (result.MatchedCount != 1) throw new ArgumentException("Subject changed or unavailable. Refresh.");
     }
 
     static string Hash(params object[] data) =>
@@ -107,7 +124,7 @@ public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDat
         var names = labels.Select(n => Line(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var ids = names.Select(n => Hash(world, n.ToUpperInvariant())).ToArray();
         var previous = revision == 0 ? null : await subjects.Find(x => x.WorldId == world && x.Id == id
-            && x.Revision == revision).FirstOrDefaultAsync() ?? throw new ArgumentException("Subject changed or unavailable. Refresh.");
+            && x.Deleted == null && x.Revision == revision).FirstOrDefaultAsync() ?? throw new ArgumentException("Subject changed or unavailable. Refresh.");
         for (int i = 0; i < names.Length; i++)
         {
             var key = ids[i];
@@ -133,7 +150,7 @@ public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDat
 
     async Task CheckSubjects(string world, string[] ids)
     {
-        if (await subjects.CountDocumentsAsync(x => x.WorldId == world && ids.Contains(x.Id)) != ids.Distinct().Count())
+        if (await subjects.CountDocumentsAsync(x => x.WorldId == world && x.Deleted == null && ids.Contains(x.Id)) != ids.Distinct().Count())
             throw new ArgumentException("Choose subjects belonging to this world.");
     }
 

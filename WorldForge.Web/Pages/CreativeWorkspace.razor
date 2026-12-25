@@ -55,6 +55,26 @@
             }
             </div>
             <button class="wf-button" @onclick="SaveSubject">Save subject</button>
+            @if (editing is { } current)
+            {
+                <small>Subject @current.Id[..8] · Created @current.Created.At.ToString("u")</small>
+                @if (data.Links.Any(e => e.From == current.Id || e.To == current.Id)
+                    || data.Questions.Any(q => q.Subjects.Contains(current.Id)))
+                {
+                    <small>Subjects used in connections or questions cannot be deleted.</small>
+                }
+                else
+                {
+                    <button class="wf-link" @onclick='() => panel = "delete"'>Delete subject</button>
+                }
+            }
+        }
+        else if (panel == "delete" && editing is { } target)
+        {
+            <h3>Delete @target.Name?</h3>
+            <p>@Label(target)</p>
+            <p>This removes the subject from this world. You cannot undo this here.</p>
+            <button class="wf-button" @onclick="() => Delete(target)">Confirm deletion</button>
         }
         else if (panel == "connect")
         {
@@ -80,12 +100,25 @@
                 <button class="wf-link" @onclick="Define">Save relationship type</button>
             </details>
             <label class="wf-field">Find or name a subject<input @bind="lookup" @bind:event="oninput" maxlength="120" /></label>
-            @foreach (var s in Matches(lookup).Take(12))
-            {
-                <button class="wf-link" @onclick="() => Link(s.Id, null)">Connect to @Label(s)</button>
-            }
             @if (!string.IsNullOrWhiteSpace(lookup))
             {
+                var results = Matches(lookup.Trim()).Where(s => s.Id != selected?.Id)
+                    .OrderByDescending(s => s.Name.Equals(lookup.Trim(), StringComparison.OrdinalIgnoreCase))
+                    .Take(6).ToList();
+                @if (results.Count > 0)
+                {
+                    <div class="wf-results">
+                        @foreach (var s in results.Take(5))
+                        {
+                            <button class="wf-link" @key="s.Id" @onclick="() => Link(s.Id, null)">@Label(s)</button>
+                        }
+                        @if (results.Count > 5) { <small>Refine your search for more matches.</small> }
+                    </div>
+                }
+                @if (data.Subjects.Any(s => s.Name.Equals(lookup.Trim(), StringComparison.OrdinalIgnoreCase)))
+                {
+                    <small>This name already exists. Creating another subject will make a separate entry.</small>
+                }
                 <button class="wf-button" @onclick="() => Link(string.Empty, lookup)">Create “@lookup” and connect</button>
             }
         }
@@ -228,6 +261,8 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
         Close(); panel = "decision"; decision = q; next = States.First(s => s != q.State); answer = reason = "";
     }
 
+    Task Delete(Subject target) => Run(() => Store.DeleteSubject(WorldId, target.Id, target.Revision),
+        () => Browse(false));
     Task SaveSubject() => Run(() => Store.SaveSubject(WorldId, editing?.Id ?? operation,
         editing?.Revision ?? 0, name, summary, Labels()), () => Select(Find(editing?.Id ?? operation)));
     Task Define() => Run(() => Store.Define(WorldId, forward, inverse, symmetric), () =>
@@ -251,7 +286,7 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
         {
             await change();
             atlas = await Store.Read(WorldId);
-            if (selected != null) selected = Find(selected.Id);
+            if (selected != null) selected = atlas.Subjects.SingleOrDefault(s => s.Id == selected.Id);
             if (done == null) Close(); else done();
         }
         catch (ArgumentException ex) { error = ex.Message; }
