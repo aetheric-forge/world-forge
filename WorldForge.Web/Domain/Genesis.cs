@@ -3,7 +3,10 @@ namespace WorldForge.Web.Domain;
 public record Credit(string Principal, DateTime At);
 public abstract record Entry(string Id, string WorldId, Credit Created, string Request);
 public record Subject(string Id, string WorldId, Credit Created, string Request, string Name,
-    string Summary, string[] Classes, int Revision, Credit Updated) : Entry(Id, WorldId, Created, Request);
+    string Summary, string[] Classes, int Revision, Credit Updated) : Entry(Id, WorldId, Created, Request)
+{
+    public Credit? Deleted { get; init; }
+}
 public record Classification(string Id, string WorldId, Credit Created, string Request, string Name)
     : Entry(Id, WorldId, Created, Request);
 public record Definition(string Id, string WorldId, Credit Created, string Request,

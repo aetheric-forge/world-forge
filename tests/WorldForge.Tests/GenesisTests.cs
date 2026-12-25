@@ -102,6 +102,12 @@ public class GenesisTests
             var start = Id();
             await service.SaveSubject(w, start, 0, "Gloamford", "", ["Village", "Settlement"]);
             await service.Define(w, "contains", "inside", false);
+            var duplicate = Id();
+            await service.SaveSubject(w, duplicate, 0, "Gloamford", "", []);
+            await Assert.ThrowsAsync<ArgumentException>(() => service.DeleteSubject(w, duplicate, 2));
+            await service.DeleteSubject(w, duplicate, 1);
+            Assert.Equal(start, Assert.Single((await service.Read(w)).Subjects).Id);
+            await Assert.ThrowsAsync<ArgumentException>(() => service.Ask(w, Id(), "Deleted?", [duplicate]));
             var kind = Assert.Single((await service.Read(w)).Definitions).Id;
             var operation = Id();
             Task Attempt() => service.Connect(w, operation, start, kind, false, "", "Mill");
@@ -117,6 +123,7 @@ public class GenesisTests
             Assert.Equal(operation, Assert.Single(atlas.Links).To);
             await Assert.ThrowsAsync<ArgumentException>(() => service.Connect(w, Id(), operation, kind, true, start, null));
             await service.Define(w, "friends", "", true);
+            await Assert.ThrowsAsync<ArgumentException>(() => service.DeleteSubject(w, start, 1));
             var friendship = (await service.Read(w)).Definitions.Single(d => d.Symmetric).Id;
             await service.Connect(w, Id(), start, friendship, false, operation, null);
             await Assert.ThrowsAsync<ArgumentException>(() => service.Connect(w, Id(), operation, friendship, false, start, null));
