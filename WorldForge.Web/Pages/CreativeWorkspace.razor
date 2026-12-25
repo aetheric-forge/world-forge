@@ -31,7 +31,7 @@
         <p class="wf-summary">@subject.Summary</p>
         @if (subject.Details.Length > 0)
         {
-            <article class="wf-details">@((MarkupString)SubjectMarkdown.Render(subject.Details))</article>
+            <article class="wf-details">@((MarkupString)SubjectMarkdown.Render(subject.Details, WorldId))</article>
         }
         @if (subject.Images.Length > 0)
         {
@@ -43,22 +43,8 @@
             </div>
         }
         <div class="wf-phase">@string.Join(" · ", data.Classes.Where(c => subject.Classes.Contains(c.Id)).Select(c => c.Name))</div>
-        <h3>Connections</h3>
-        @foreach (var edge in data.Links.Where(e => e.From == subject.Id || e.To == subject.Id))
-        {
-            var kind = data.Definitions.Single(d => d.Id == edge.DefinitionId);
-            var direct = edge.From == subject.Id;
-            var other = Find(direct ? edge.To : edge.From);
-            <div class="wf-actions">@(direct ? kind.Forward : kind.Inverse)
-                <button class="wf-link" @onclick="() => Select(other)">@Label(other) →</button>
-                @if (data.Editable)
-                {
-                    <button class="wf-link" @onclick="() => ChangeEdge(edge, false)">Edit connection</button>
-                    <button class="wf-link" @onclick="() => Rename(kind)">Edit relationship</button>
-                    <button class="wf-link" @onclick="() => ChangeEdge(edge, true)">Remove</button>
-                }
-            </div>
-        }
+        <SubjectConnections Data="data" Current="subject" Select="Select" Rename="Rename"
+                            Edit="edge => ChangeEdge(edge, false)" Remove="edge => ChangeEdge(edge, true)" />
     }
 
     @if (panel != "")
@@ -72,8 +58,9 @@
             <label class="wf-field">Name<input maxlength="120" @bind="name" /></label>
             <label class="wf-field">Summary · up to three lines<textarea rows="3" maxlength="250" @bind="summary"></textarea></label>
             <label class="wf-field">Details · Markdown<textarea rows="8" maxlength="50000" @bind="details" @bind:event="oninput"></textarea></label>
+            <small>Link subjects with [[Ord]] or [[Ord|display text]]. Pipe tables are supported. Preview links open in a new tab.</small>
             <details><summary>Preview details</summary>
-                <article class="wf-details">@((MarkupString)SubjectMarkdown.Render(details))</article>
+                <article class="wf-details">@((MarkupString)SubjectMarkdown.Render(details, WorldId, preview: true))</article>
             </details>
             <label class="wf-field">Images · PNG, JPEG or WebP · 10 files, 10 MiB total
                 <InputFile multiple accept="image/png,image/jpeg,image/webp" OnChange="AddImages" />
@@ -178,12 +165,15 @@
                 <label class="wf-field">Find or name a subject<input @bind="lookup" @bind:event="oninput" maxlength="120" /></label>
                 @if (!string.IsNullOrWhiteSpace(lookup))
                 {
-                    var results = Matches(lookup.Trim()).Where(s => s.Id != selected?.Id)
-                        .OrderByDescending(s => s.Name.Equals(lookup.Trim(), StringComparison.OrdinalIgnoreCase))
+                    var term = lookup.Trim();
+                    var results = Matches(term).Where(s => s.Id != selected?.Id)
+                        .OrderByDescending(s => s.Name.Equals(term, StringComparison.OrdinalIgnoreCase))
+                        .ThenByDescending(s => s.Name.StartsWith(term, StringComparison.OrdinalIgnoreCase))
                         .Take(6).ToList();
                     @if (results.Count > 0)
                     {
-                        <div class="wf-results">
+                        @* A new list starts at the top even if the previous matches were scrolled. *@
+                        <div class="wf-results" @key="term">
                             @foreach (var s in results.Take(5))
                             {
                                 <button class="wf-link" @key="s.Id" @onclick="() => Link(s.Id, null)">@Label(s)</button>
@@ -191,7 +181,7 @@
                             @if (results.Count > 5) { <small>Refine your search for more matches.</small> }
                         </div>
                     }
-                    @if (data.Subjects.Any(s => s.Name.Equals(lookup.Trim(), StringComparison.OrdinalIgnoreCase)))
+                    @if (data.Subjects.Any(s => s.Name.Equals(term, StringComparison.OrdinalIgnoreCase)))
                     {
                         <small>This name already exists. Creating another subject will make a separate entry.</small>
                     }
@@ -245,14 +235,8 @@
             </label>
         </div>
         @if (data.Subjects.Count == 0) { <p>This world is ready for its first subject.</p> }
-        <div class="wf-grid">
-        @foreach (var s in Matches(search).Where(s => filter == "" || s.Classes.Contains(filter)))
-        {
-            <button class="wf-world" @onclick="() => Select(s)">
-                <strong>@s.Name</strong><span class="wf-summary">@s.Summary</span><small>@s.Id[..8]</small>
-            </button>
-        }
-        </div>
+        <SubjectCards Data="data" Select="Select"
+                      Subjects='Matches(search).OrderByDescending(s => s.Name.Equals(search, StringComparison.OrdinalIgnoreCase)).Where(s => filter == "" || s.Classes.Contains(filter))' />
     }
     else
     {
@@ -360,7 +344,19 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
     string direction = "", forward = "", inverse = "", lookup = "", prompt = "", answer = "", reason = "";
     string[] related = [];
 
-    protected override Task OnInitializedAsync() => Run(() => Task.CompletedTask);
+    [Parameter] public string? SubjectName { get; set; }
+
+    protected override Task OnInitializedAsync() => Run(() => Task.CompletedTask, () =>
+    {
+        if (string.IsNullOrWhiteSpace(SubjectName)) return;
+        var matches = atlas!.Subjects.Where(s => s.Name.Equals(SubjectName, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (matches.Count == 1) selected = matches[0];
+        else
+        {
+            search = SubjectName;
+            error = matches.Count == 0 ? "No subject has this name. Try another search." : "Several subjects share this name. Choose one below.";
+        }
+    });
     Subject Find(string id) => atlas!.Subjects.Single(s => s.Id == id);
     IEnumerable<Subject> Matches(string term) => atlas!.Subjects.Where(s =>
         s.Name.Contains(term, StringComparison.OrdinalIgnoreCase) || s.Summary.Contains(term, StringComparison.OrdinalIgnoreCase));

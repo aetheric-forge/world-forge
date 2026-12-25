@@ -22,11 +22,12 @@ else
     </section>
     @if (world.Phase == WorldPhase.Genesis)
     {
-        <CreativeWorkspace @key="world.Id" WorldId="@world.Id" />
+        <CreativeWorkspace @key="(world.Id, SubjectName)" WorldId="@world.Id" SubjectName="@SubjectName" />
     }
 }
 @code {
     [Parameter] public string Id { get; set; } = "";
+    [SupplyParameterFromQuery(Name = "subject")] public string? SubjectName { get; set; }
     private World? world;
     private bool loading, failed;
     protected override async Task OnParametersSetAsync()
