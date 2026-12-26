@@ -48,6 +48,9 @@ public record Decision(QuestionState State, string Answer, string Reason, Credit
 public record Question(string Id, string WorldId, Credit Created, string Request, string Text,
     string[] Subjects, QuestionState State, Decision[] History, int Revision) : Entry(Id, WorldId, Created, Request)
 {
+    public Credit? Updated { get; init; }
+    public Credit? Deleted { get; init; }
+
     public Question Decide(QuestionState next, string answer, string reason, Credit actor)
     {
         if (!Enum.IsDefined(next) || next == State) throw new ArgumentException("Choose a different state.");

@@ -162,6 +162,19 @@ public class GenesisTests
             var resolved = (await service.Read(w)).Questions.Single(item => item.Text == "Who works there?");
             Assert.Equal("The miller", resolved.History.Last().Answer);
             Assert.Equal("Agreed by contributors", resolved.History.Last().Reason);
+            var rev = resolved.Revision;
+            await Assert.ThrowsAsync<ArgumentException>(() => service.EditQuestion(w, resolved.Id, rev, "Who?", [foreign]));
+            await service.EditQuestion(w, resolved.Id, rev, " Who runs it? ", [start, start]);
+            var edited = (await service.Read(w)).Questions.Single(item => item.Id == resolved.Id);
+            Assert.Equal("Who runs it?", edited.Text);
+            Assert.Equal(start, Assert.Single(edited.Subjects));
+            Assert.Equal(resolved.State, edited.State);
+            Assert.Equal(resolved.History, edited.History);
+            await Assert.ThrowsAsync<ArgumentException>(() => service.DeleteQuestion(w, resolved.Id, rev));
+            await Assert.ThrowsAsync<ArgumentException>(() => service.EditQuestion(w, resolved.Id, rev, "Old?", []));
+            await service.DeleteQuestion(w, resolved.Id, edited.Revision);
+            Assert.DoesNotContain((await service.Read(w)).Questions, item => item.Id == resolved.Id);
+            await Assert.ThrowsAsync<ArgumentException>(() => service.Decide(w, resolved.Id, edited.Revision + 1, QuestionState.Open, "", ""));
             var saved = (await service.Read(w)).Subjects.Single(s => s.Id == operation);
             var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=");
             await Assert.ThrowsAsync<ArgumentException>(() => service.SaveSubject(w, operation, saved.Revision,
@@ -194,6 +207,8 @@ public class GenesisTests
             await service.Disconnect(w, reversed);
             Assert.DoesNotContain((await service.Read(w)).Links, e => e.Id == edge.Id);
             allowed = false;
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.EditQuestion(w, q.Id, 2, "Why?", []));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.DeleteQuestion(w, q.Id, 2));
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.Disconnect(w, reversed));
             Assert.False((await service.Read(w)).Editable);
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.Ask(w, Id(), "Why?", []));
