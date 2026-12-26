@@ -38,13 +38,28 @@ public sealed class WorldForgeFactory : IInstitutionFactory, IInstitutionQueries
 
     public IReadOnlyCollection<InstitutionQuery> Queries { get; } =
     [
-        new(Catalogue, "WorldSummary[]", "campus:world:read", async (services, actor, ct) =>
+        new(new("world-forge", Catalogue, OperationKind.Query, [],
+            new("WorldSummary", [new("id", FieldType.String), new("name", FieldType.String),
+                new("phase", FieldType.String)], Many: true),
+            "WorldForge.Read", "Institution", "Institution-wide Reader grant required.", CanListAsync),
+            async (services, actor, ct) =>
         {
             var worlds = await services.GetRequiredService<IWorldCatalogue>().ListAsync(ct);
             // Only catalogue metadata is shared. Never serialize founder identities or Genesis material.
             return worlds.Select(w => new { id = w.Id, name = w.Name, phase = w.Phase.ToString() }).ToArray();
         })
     ];
+
+    static async Task<bool> CanListAsync(IServiceProvider services, CapabilityRequest request, CancellationToken ct)
+    {
+        if (request.Permission != "WorldForge.Read" || request.Institution != "world-forge"
+            || request.Capability != "world-forge.worlds" || request.Kind != OperationKind.Query) return false;
+        var allows = services.GetRequiredKeyedService<Func<Guid, string, string?, CancellationToken, Task<bool>>>(
+            "WorldForge.Allows");
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(2));
+        return await allows(request.Actor.ParticipantId, "Read", null, timeout.Token);
+    }
 
     public Type ContractType => typeof(IWorldForge);
     public IInstitutionTemplate Template { get; } = InstitutionTemplateBuilder.Create()
