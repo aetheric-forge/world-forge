@@ -28,13 +28,13 @@ Game Room belongs to World Forge. Future campaign and session operations use the
 
 Proposed Keycloak groups for Game Room are `world-gm` and `world-player`. Treat them as eligibility only. Require an active assignment in the specific campaign before returning GM material or a player's private character information. Neither group implies creator or contributor access. Neither group is provisioned or checked by the catalogue pilot.
 
-## Participant grants under comparison
+## Participant grants
 
 The Forge owns the `worldGrants` collection in its scoped MongoDB database.
 Campus resolves an active World Forge participant on each operation. The
 module's keyed `WorldForge.Allows` delegate accepts that participant ID,
 an action, optional world ID and cancellation token. It never resolves
-identity or membership. Web keeps the current checks authoritative.
+identity or membership. Web enforces Creator and Contributor grants after the write cutover. Reader remains under comparison.
 
 | Action | Assignment | Scope |
 | --- | --- | --- |

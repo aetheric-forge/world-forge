@@ -38,7 +38,7 @@
             var user = (await Auth.GetAuthenticationStateAsync()).User;
             if (!(await Authorization.AuthorizeAsync(user, "WorldForge.Create")).Succeeded)
             {
-                error = "Founding requires active World Forge participation and the world-creator group.";
+                error = "Founding requires active World Forge participation and a Creator grant.";
                 return;
             }
             var subject = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
