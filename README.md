@@ -27,3 +27,46 @@ The factory publishes the read-only `world-forge.worlds` query through its insti
 Game Room belongs to World Forge. Future campaign and session operations use the same institution and World Forge participant identity, with separate campaign roles and visibility rules. No Game Room operations are advertised by this pilot.
 
 Proposed Keycloak groups for Game Room are `world-gm` and `world-player`. Treat them as eligibility only. Require an active assignment in the specific campaign before returning GM material or a player's private character information. Neither group implies creator or contributor access. Neither group is provisioned or checked by the catalogue pilot.
+
+## Participant grants under comparison
+
+The Forge owns the `worldGrants` collection in its scoped MongoDB database.
+Campus resolves an active World Forge participant on each operation. The
+module's keyed `WorldForge.Allows` delegate accepts that participant ID,
+an action, optional world ID and cancellation token. It never resolves
+identity or membership. Web keeps the current checks authoritative.
+
+| Action | Assignment | Scope |
+| --- | --- | --- |
+| Read without a target | Reader | Institution |
+| Read with a target | Reader | Institution or that world |
+| Create | Creator | Institution only |
+| Contribute | Contributor | Institution or that world |
+
+An institution-wide grant includes future worlds. A targeted grant requires
+the world's canonical lowercase N-format GUID. It never authorizes an
+unfiltered list. Scope and role are independent. Preserve existing read
+rights with separate Reader assignments. No grant implies stewardship,
+GM appointment or campaign participation.
+
+### Recording a reviewed decision
+
+The persistence API is for trusted code only. No HTTP, UI or MCP grant
+writer is registered. The caller must authorize the issuer and resolve
+both issuer and subject to verified World Forge participants before writing.
+Do not accept these identifiers as proof of authority. Do not import
+assignments until the reviewer bootstrap has been approved.
+
+Keep a stable assignment GUID, participant, role, world (null means the
+institution), issuer, reason, source reference and effective instant for
+every approved decision. RecordAsync inserts once. Replaying the same
+decision returns false even after revocation. Reusing an ID with changed
+data fails. RevokeAsync records the first revoker, reason and UTC time
+atomically. False means the ID was missing or already revoked. Investigate
+a missing ID before replay. A new approval requires a new ID. Grants are
+additive, so revoke every applicable assignment when removing a right.
+The store rechecks effective time and revocation on each lookup.
+
+For the MongoDB integration test, set WORLD_GRANTS_TEST_MONGO=1 with a
+disposable standalone server on 127.0.0.1 port 37029. The test creates
+and drops its own randomly named database.
