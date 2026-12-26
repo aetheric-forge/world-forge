@@ -51,11 +51,18 @@ GM appointment or campaign participation.
 
 ### Recording a reviewed decision
 
-The persistence API is for trusted code only. No HTTP, UI or MCP grant
-writer is registered. The caller must authorize the issuer and resolve
-both issuer and subject to verified World Forge participants before writing.
-Do not accept these identifiers as proof of authority. Do not import
-assignments until the reviewer bootstrap has been approved.
+The Keycloak `/forge-admins` group is the root administrative authority.
+Use the scoped WorldGrantAdministration service for interactive root
+decisions. It checks the host's WorldForge.Administer policy on every
+write and records the authenticated OIDC issuer and subject independently
+of participation. Revoking a local grant cannot revoke this authority.
+A root operator needs no local appointment or participant ID. The target
+must still be a verified World Forge participant. The calling workflow
+must resolve that target before submitting the decision.
+
+The persistence methods for trusted participant-based imports remain
+internal. No public HTTP, UI or MCP write endpoint is exposed.
+Do not import assignments until reviewer bootstrap has been approved.
 
 Keep a stable assignment GUID, participant, role, world (null means the
 institution), issuer, reason, source reference and effective instant for

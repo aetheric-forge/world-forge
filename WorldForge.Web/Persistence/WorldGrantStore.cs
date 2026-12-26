@@ -1,6 +1,8 @@
 using MongoDB.Driver;
 using WorldForge.Web.Domain;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("WorldForge.Tests")]
+
 namespace WorldForge.Web.Persistence;
 
 // The host supplies a freshly resolved World Forge participant. This store never
@@ -14,11 +16,18 @@ public sealed class WorldGrantStore(IMongoDatabase database, TimeProvider clock)
     private const string Institution = "*";
     private readonly IMongoCollection<Assignment> grants = database.GetCollection<Assignment>("worldGrants");
 
-    public async Task<bool> RecordAsync(WorldGrant grant, CancellationToken ct = default)
+    internal Task<bool> RecordAsync(WorldGrant grant, Guid issuer, CancellationToken ct = default) =>
+        RecordAsync(grant, ParticipantIssuer(issuer), ct);
+
+    private static string ParticipantIssuer(Guid id) => id != Guid.Empty ? id.ToString("N")
+        : throw new ArgumentException("A verified issuer is required.");
+
+    internal async Task<bool> RecordAsync(WorldGrant grant, string issuer, CancellationToken ct)
     {
         grant.Validate();
+        ArgumentException.ThrowIfNullOrWhiteSpace(issuer);
         var entry = new Assignment(grant.Id.ToString("N"), grant.Participant.ToString("N"),
-            grant.Role.ToString(), grant.World ?? Institution, grant.Issuer.ToString("N"),
+            grant.Role.ToString(), grant.World ?? Institution, issuer,
             grant.Reason, grant.Source, grant.EffectiveAt.UtcTicks, null);
         var keys = Builders<Assignment>.IndexKeys.Ascending(g => g.Participant)
             .Ascending(g => g.Role).Ascending(g => g.Scope);
@@ -37,12 +46,15 @@ public sealed class WorldGrantStore(IMongoDatabase database, TimeProvider clock)
         }
     }
 
-    public async Task<bool> RevokeAsync(Guid id, Guid issuer, string reason, CancellationToken ct = default)
+    internal Task<bool> RevokeAsync(Guid id, Guid issuer, string reason, CancellationToken ct = default) =>
+        RevokeAsync(id, ParticipantIssuer(issuer), reason, ct);
+
+    internal async Task<bool> RevokeAsync(Guid id, string issuer, string reason, CancellationToken ct)
     {
-        if (id == Guid.Empty || issuer == Guid.Empty || string.IsNullOrWhiteSpace(reason))
+        if (id == Guid.Empty || string.IsNullOrWhiteSpace(issuer) || string.IsNullOrWhiteSpace(reason))
             throw new ArgumentException("Revocation requires an assignment, issuer and reason.");
         var key = id.ToString("N");
-        var revocation = new Revocation(issuer.ToString("N"), reason, clock.GetUtcNow().UtcTicks);
+        var revocation = new Revocation(issuer, reason, clock.GetUtcNow().UtcTicks);
         var result = await grants.UpdateOneAsync(g => g.Id == key && g.Revoked == null,
             Builders<Assignment>.Update.Set(g => g.Revoked, revocation), cancellationToken: ct);
         return result.ModifiedCount == 1;

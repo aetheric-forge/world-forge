@@ -66,6 +66,7 @@ public sealed class WorldForgeFactory : IInstitutionFactory, IInstitutionQueries
         services.AddKeyedSingleton<IMongoDatabase>("WorldForge", (sp, _) =>
             sp.GetRequiredKeyedService<IMongoClient>("WorldForge").GetDatabase(options.DatabaseName));
         services.AddScoped<GenesisWorkspace>();
+        services.AddScoped<WorldGrantAdministration>();
         services.AddSingleton(sp => new WorldGrantStore(sp.GetRequiredKeyedService<IMongoDatabase>("WorldForge"),
             sp.GetRequiredService<TimeProvider>()));
         services.AddKeyedSingleton<Func<Guid, string, string?, CancellationToken, Task<bool>>>(

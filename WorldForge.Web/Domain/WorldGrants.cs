@@ -4,11 +4,11 @@ public enum WorldRole { Reader, Creator, Contributor }
 
 // A reviewed decision has a stable ID across retries. A new decision needs a new ID.
 public sealed record WorldGrant(Guid Id, Guid Participant, WorldRole Role, string? World,
-    Guid Issuer, string Reason, string Source, DateTimeOffset EffectiveAt)
+    string Reason, string Source, DateTimeOffset EffectiveAt)
 {
     public void Validate()
     {
-        if (Id == Guid.Empty || Participant == Guid.Empty || Issuer == Guid.Empty ||
+        if (Id == Guid.Empty || Participant == Guid.Empty ||
             string.IsNullOrWhiteSpace(Reason) || string.IsNullOrWhiteSpace(Source) ||
             EffectiveAt == default || !Enum.IsDefined(Role) ||
             (World != null && (Role == WorldRole.Creator || !ValidWorld(World))))
