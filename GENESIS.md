@@ -4,7 +4,7 @@ Open a Genesis world from the catalogue. Campus readers can search names and sum
 
 ## Working together
 
-Request a Human Principal through **My institutional identity** on Campus if necessary. Request World Forge participation separately. The host checks the Creator grant for founding and the Contributor grant for editing the target world. Both require active participation. Authenticated readers can explore by default. If WorldForge__RequireVisitorGroup=true, they need world-visitor or either write group. Foundership and External Relations admission confer no editing privileges.
+Request a Human Principal through **My institutional identity** on Campus if necessary. Request World Forge participation separately. The host checks the Creator grant for founding and the Contributor grant for editing the target world. Both require active participation. Browsing requires a separate Reader grant covering all current and future worlds. Foundership and External Relations admission confer no editing privileges.
 
 Create a subject with just a name. The subject dialog accepts a summary of up to three lines (250 characters total), comma-separated classifications and Markdown details with a preview. Attach up to ten PNG, JPEG or WebP images totaling 10 MiB. Images appear in a gallery visible to all world readers. Save the subject to apply additions or removals. Markdown supports HTTP and HTTPS links. Raw HTML and embedded remote images are disabled.
 

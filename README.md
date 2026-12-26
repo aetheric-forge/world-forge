@@ -22,7 +22,7 @@ Campus enables the module using WorldForge__Enabled=true when scoped MongoDB con
 
 ## Campus capability pilot
 
-The factory publishes the read-only `world-forge.worlds` query through its institution template and query contract. It requires active World Forge participation and the effective `campus:world:read` realm permission. Results contain only world ID, name and lifecycle phase.
+The factory publishes the read-only `world-forge.worlds` query through its institution template and query contract. It requires active World Forge participation and an institution-wide Reader grant after the Web Reader cutover. Results contain only world ID, name and lifecycle phase.
 
 Game Room belongs to World Forge. Future campaign and session operations use the same institution and World Forge participant identity, with separate campaign roles and visibility rules. No Game Room operations are advertised by this pilot.
 
@@ -34,7 +34,7 @@ The Forge owns the `worldGrants` collection in its scoped MongoDB database.
 Campus resolves an active World Forge participant on each operation. The
 module's keyed `WorldForge.Allows` delegate accepts that participant ID,
 an action, optional world ID and cancellation token. It never resolves
-identity or membership. Web enforces Creator and Contributor grants after the write cutover. Reader remains under comparison.
+identity or membership. Web checks Reader for browsing and catalogue queries, Creator for founding and Contributor for edits.
 
 | Action | Assignment | Scope |
 | --- | --- | --- |
