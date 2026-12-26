@@ -191,13 +191,21 @@
         }
         else if (panel == "ask")
         {
+            <h3>@(editingQuestion == null ? "Ask a question" : "Edit question")</h3>
             <label class="wf-field">What would you like to explore?<input maxlength="500" @bind="prompt" /></label>
             <label class="wf-field">Related subjects · optional
                 <select multiple @bind="related">
                     @foreach (var s in data.Subjects) { <option value="@s.Id">@Label(s)</option> }
                 </select>
             </label>
-            <button class="wf-button" @onclick="SaveQuestion">Ask this question</button>
+            <button class="wf-button" @onclick="SaveQuestion">@(editingQuestion == null ? "Ask this question" : "Save question")</button>
+        }
+        else if (panel == "deleteQuestion" && editingQuestion is { } targetQuestion)
+        {
+            <h3>Delete this question?</h3>
+            <p>@targetQuestion.Text</p>
+            <p>This removes the question and its decision history from the world and all related subject views.</p>
+            <button class="wf-button" @onclick="() => DeleteQuestion(targetQuestion)">Confirm deletion</button>
         }
         else if (decision is { } q)
         {
@@ -259,7 +267,12 @@
                     var item = Find(id);
                     <button class="wf-link" @onclick="() => Select(item)">@item.Name →</button>
                 }
-                @if (data.Editable) { <button class="wf-link" @onclick="() => Decide(q)">Change state</button> }
+                @if (data.Editable)
+                {
+                    <button class="wf-link" @onclick="() => EditQuestion(q)">Edit question</button>
+                    <button class="wf-link" @onclick="() => Decide(q)">Change state</button>
+                    <button class="wf-link" @onclick="() => EditQuestion(q, true)">Delete question</button>
+                }
                 </div>
                 <details>
                     <summary>Decision history</summary>
@@ -336,7 +349,7 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
         }
         finally { busy = false; }
     }
-    Question? decision;
+    Question? decision, editingQuestion;
     QuestionState view, next;
     bool busy, questions, symmetric;
     string? error;
@@ -369,7 +382,7 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
     void Close()
     {
         panel = ""; error = null; operation = Genesis.Id();
-        photos.Clear(); editing = null;
+        photos.Clear(); editing = null; editingQuestion = null; decision = null;
     }
     void Browse(bool showQuestions) { Close(); selected = null; questions = showQuestions; view = QuestionState.Open; }
     Task Select(Subject s) => Run(async () =>
@@ -411,6 +424,14 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
     {
         Close(); panel = "ask"; prompt = ""; related = selected == null ? [] : [selected.Id];
     }
+    void EditQuestion(Question q, bool remove = false)
+    {
+        Close();
+        panel = remove ? "deleteQuestion" : "ask";
+        editingQuestion = q;
+        prompt = q.Text;
+        related = [.. q.Subjects];
+    }
     void Decide(Question q)
     {
         Close(); panel = "decision"; decision = q; next = States.First(s => s != q.State); answer = reason = "";
@@ -433,7 +454,10 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
     });
     Task Link(string id, string? create) => Run(() => Store.Connect(WorldId, operation, selected!.Id,
         direction.TrimStart('-'), direction.StartsWith('-'), id, create));
-    Task SaveQuestion() => Run(() => Store.Ask(WorldId, operation, prompt, related), () => Browse(true));
+    Task DeleteQuestion(Question q) => Run(() => Store.DeleteQuestion(WorldId, q.Id, q.Revision));
+    Task SaveQuestion() => editingQuestion is { } q
+        ? Run(() => Store.EditQuestion(WorldId, q.Id, q.Revision, prompt, related))
+        : Run(() => Store.Ask(WorldId, operation, prompt, related), () => Browse(true));
     Task SaveDecision() => Run(() => Store.Decide(WorldId, decision!.Id, decision.Revision, next, answer, reason),
         () => { Close(); view = next; });
 

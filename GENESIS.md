@@ -14,6 +14,8 @@ Use **Edit connection** to change the other subject, relationship or direction. 
 
 Ask a question about the world or select multiple subjects. Open invites exploration, Deferred postpones it, Reserved deliberately preserves uncertainty and Resolved records an answer. Explain every transition into or out of Reserved. A resolution can keep a concise answer separate from its rationale. History retains both after reopening. None of these actions establishes what inhabitants know.
 
+Contributors can use **Edit question** to change wording and related subjects while keeping the current state and decision history. **Delete question** requires confirmation and removes the question from all workspace views. The database retains its history and deletion credit. Deleted questions no longer prevent subject deletion.
+
 ## Storage and retries
 
 Existing worlds are unchanged. The scoped database adds subjects, classifications, relationshipTypes, relationships and creativeQuestions. The first authorized write checks MongoDB hello and establishes indexes. The database user needs index creation privileges. Both infrastructure overlays declare MongoDB 8.0.13 replica sets. Inline creation uses a transaction on transaction-capable replica sets. Transaction failures never downgrade to nontransactional writes.

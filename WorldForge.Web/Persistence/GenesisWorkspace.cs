@@ -67,7 +67,7 @@ public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDat
         var actor = await Access(world);
         // Keep targets visible if a concurrent reference raced a soft deletion.
         var edges = await links.Find(x => x.WorldId == world).ToListAsync();
-        var prompts = await questions.Find(x => x.WorldId == world).ToListAsync();
+        var prompts = await questions.Find(x => x.WorldId == world && x.Deleted == null).ToListAsync();
         var referenced = edges.Select(e => e.From).Concat(edges.Select(e => e.To))
             .Concat(prompts.SelectMany(q => q.Subjects)).ToHashSet();
         var entries = await subjects.Find(x => x.WorldId == world).SortBy(x => x.Name)
@@ -83,7 +83,7 @@ public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDat
     {
         var actor = await Write(world);
         if (await links.Find(x => x.WorldId == world && (x.From == id || x.To == id)).AnyAsync()
-            || await questions.Find(x => x.WorldId == world && x.Subjects.Contains(id)).AnyAsync())
+            || await questions.Find(x => x.WorldId == world && x.Deleted == null && x.Subjects.Contains(id)).AnyAsync())
             throw new ArgumentException("This subject is used in a connection or question and cannot be deleted.");
 
         var result = await subjects.UpdateOneAsync(x => x.WorldId == world && x.Id == id
@@ -279,10 +279,33 @@ public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDat
             QuestionState.Open, [new(QuestionState.Open, "", "", actor)], 1));
     }
 
+    public async Task EditQuestion(string world, string id, int revision, string text, string[] ids)
+    {
+        var actor = await Write(world);
+        text = Line(text, 500);
+        ids = ids.Distinct().ToArray();
+        if (ids.Length > 0) await CheckSubjects(world, ids);
+        await UpdateQuestion(world, id, revision, Builders<Question>.Update
+            .Set(x => x.Text, text).Set(x => x.Subjects, ids).Set(x => x.Updated, actor));
+    }
+
+    public async Task DeleteQuestion(string world, string id, int revision)
+    {
+        var actor = await Write(world);
+        await UpdateQuestion(world, id, revision, Builders<Question>.Update.Set(x => x.Deleted, actor));
+    }
+
+    async Task UpdateQuestion(string world, string id, int revision, UpdateDefinition<Question> update)
+    {
+        var result = await questions.UpdateOneAsync(x => x.WorldId == world && x.Id == id
+            && x.Revision == revision && x.Deleted == null, update.Inc(x => x.Revision, 1));
+        if (result.MatchedCount != 1) throw new ArgumentException("Question changed or unavailable. Refresh.");
+    }
+
     public async Task Decide(string world, string id, int revision, QuestionState state, string answer, string reason)
     {
         var actor = await Write(world);
-        var item = await questions.Find(x => x.WorldId == world && x.Id == id).FirstOrDefaultAsync()
+        var item = await questions.Find(x => x.WorldId == world && x.Deleted == null && x.Id == id).FirstOrDefaultAsync()
             ?? throw new ArgumentException("Question unavailable.");
         await Replace(questions, item.Decide(state, answer, reason, actor), revision);
     }
