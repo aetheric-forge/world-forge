@@ -1,3 +1,4 @@
+using AethericForge.Runtime.Institutions.Abstractions.Primitives;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using WorldForge.Web.Domain;
@@ -19,10 +20,23 @@ public class CatalogueQueryTests
     {
         var factory = new WorldForgeFactory();
         var query = Assert.Single(factory.Queries);
-        Assert.Equal(Assert.Single(factory.Template.Capabilities), query.Definition);
-        Assert.Equal("campus:world:read", query.Permission);
-        using var services = new ServiceCollection().AddSingleton<IWorldCatalogue>(new Catalogue()).BuildServiceProvider();
-        var result = await query.ReadAsync(services, new(Guid.NewGuid(), Guid.NewGuid(), "issuer", "subject", null, Guid.NewGuid()), default);
+        Assert.Equal(Assert.Single(factory.Template.Capabilities), query.Contract.Definition);
+        Assert.Equal("WorldForge.Read", query.Contract.Permission);
+        var participant = Guid.NewGuid();
+        var reader = true;
+        using var services = new ServiceCollection().AddSingleton<IWorldCatalogue>(new Catalogue())
+            .AddKeyedSingleton<Func<Guid, string, string?, CancellationToken, Task<bool>>>("WorldForge.Allows",
+                (id, action, target, _) => Task.FromResult(reader && id == participant && action == "Read" && target == null))
+            .BuildServiceProvider();
+        var request = new CapabilityRequest(new(Guid.NewGuid(), participant, "issuer", "subject", null, Guid.NewGuid()),
+            "world-forge", "world-forge.worlds", OperationKind.Query, query.Contract.Permission, null);
+        Assert.True(await query.Contract.AuthorizeAsync(services, request, default));
+        request = request with { Arguments = JsonSerializer.SerializeToElement(new { }) };
+        Assert.True(await query.Contract.AuthorizeAsync(services, request, default));
+        reader = false;
+        Assert.False(await query.Contract.AuthorizeAsync(services, request, default));
+        reader = true;
+        var result = await query.ReadAsync(services, request, default);
         var world = Assert.Single(JsonSerializer.SerializeToElement(result).EnumerateArray());
         Assert.Equal("Istren", world.GetProperty("name").GetString());
         Assert.Equal(new[] { "id", "name", "phase" }, world.EnumerateObject().Select(p => p.Name));
