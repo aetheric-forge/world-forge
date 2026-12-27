@@ -6,7 +6,7 @@ The World Forge is an institution of the Aetheric Forge for collaborative creati
 
 ## Institutional bootstrap
 
-The initial release provides an authenticated world catalogue, founding workflow and world detail view. Every world has an independent identifier, founding premise and authenticated founder provenance; it begins in Genesis. Incubation, Emergence and Continuity are named lifecycle phases, not yet transitions or governance mechanisms. Foundership is attribution, not perpetual authority. The initial catalogue is shared with authenticated Campus members. Genesis supports collaborative editing through Campus participation and the contributor policy. See [Genesis workspace](GENESIS.md) for the creative workflow, storage and verification. Stewardship, canon resolution, contributions, simulation and the Game Room are subsequent design work.
+The initial release provides an authenticated world catalogue, founding workflow and world detail view. Every world has an independent identifier, founding premise and authenticated founder provenance; it begins in Genesis. Incubation, Emergence and Continuity are named lifecycle phases, not yet transitions or governance mechanisms. Foundership is attribution, not perpetual authority. The catalogue shows each participant the worlds they can read. Genesis supports collaborative editing through Campus participation and the contributor policy. See [Genesis workspace](GENESIS.md) for the creative workflow, storage and verification. Stewardship, canon resolution, contributions, simulation and the Game Room are subsequent design work.
 
 World Forge owns its world registry in an institution-scoped MongoDB knowledge resource, using the provisioner's existing MongoDB resource model. Library remains the canonical knowledge institution; World Forge does not copy or modify Library records. No campaign is required to found a world.
 
@@ -22,7 +22,7 @@ Campus enables the module using WorldForge__Enabled=true when scoped MongoDB con
 
 ## Campus capability pilot
 
-The factory publishes the read-only `world-forge.worlds` query through its institution template and query contract. It requires active World Forge participation and an institution-wide Reader grant after the Web Reader cutover. Results contain only world ID, name and lifecycle phase.
+The factory publishes the read-only `world-forge.worlds` query through its institution template and query contract. It requires active World Forge participation and a current Reader grant. An institution grant lists all worlds. Otherwise the query lists only the union of readable worlds. Results contain only world ID, name and lifecycle phase.
 
 Game Room belongs to World Forge. Future campaign and session operations use the same institution and World Forge participant identity, with separate campaign roles and visibility rules. No Game Room operations are advertised by this pilot.
 
@@ -34,10 +34,11 @@ The Forge owns the `worldGrants` collection in its scoped MongoDB database.
 Campus resolves an active World Forge participant on each operation. The
 module's keyed `WorldForge.Allows` delegate accepts that participant ID,
 an action, optional world ID and cancellation token. It never resolves
-identity or membership. Web checks Reader for browsing and catalogue queries, Creator for founding and Contributor for edits.
+identity or membership. Founding requires institution-wide Reader and Creator. Genesis edits require both Reader and Contributor covering the same world.
 
 | Action | Assignment | Scope |
 | --- | --- | --- |
+| Browse | Reader | Any effective Reader assignment, with filtering before search |
 | Read without a target | Reader | Institution |
 | Read with a target | Reader | Institution or that world |
 | Create | Creator | Institution only |

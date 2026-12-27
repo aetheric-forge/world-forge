@@ -33,7 +33,7 @@ public enum WorldPhase { Genesis, Incubation, Emergence, Continuity }
 
 public interface IWorldCatalogue
 {
-    Task<IReadOnlyList<World>> ListAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<World>> ListAsync(string[]? ids = null, CancellationToken ct = default);
     Task<World?> FindAsync(string id, CancellationToken ct = default);
     Task AddAsync(World world, CancellationToken ct = default);
 }

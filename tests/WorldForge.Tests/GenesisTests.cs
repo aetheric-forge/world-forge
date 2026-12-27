@@ -5,7 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using WorldForge.Web.Pages;
 using Microsoft.AspNetCore.Components.Authorization;
-using Microsoft.Extensions.Logging.Abstractions;
 using MongoDB.Driver;
 using MongoDB.Bson;
 using WorldForge.Web.Domain;
@@ -58,9 +57,8 @@ public class GenesisTests
         services.AddSingleton<AuthenticationStateProvider, Auth>();
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<GenesisWorkspace>();
-        if (contributor.HasValue)
-            services.AddKeyedScoped<Func<ClaimsPrincipal, string, CancellationToken, Task<Guid?>>>(
-                "WorldForge.Contribute", (_, _) => (_, target, _) => Task.FromResult(target == world ? contributor : null));
+        services.AddSingleton(FixturePermissions.Access(catalogue, world, contributor ?? Guid.NewGuid(),
+            () => contributor.HasValue));
         await using var provider = services.BuildServiceProvider();
         await using var scope = provider.CreateAsyncScope();
         await using var renderer = new HtmlRenderer(scope.ServiceProvider, provider.GetRequiredService<ILoggerFactory>());
@@ -103,9 +101,8 @@ public class GenesisTests
             var w = world.Id;
             var principal = Guid.NewGuid();
             var allowed = true;
-            var service = new GenesisWorkspace(db, catalogue, new Auth(), TimeProvider.System,
-                NullLogger<GenesisWorkspace>.Instance, (_, target, _) =>
-                    Task.FromResult<Guid?>(allowed && target == w ? principal : null));
+            var service = new GenesisWorkspace(db,
+                FixturePermissions.Access(catalogue, w, principal, () => allowed), TimeProvider.System);
             await db.CreateCollectionAsync("relationships", new CreateCollectionOptions<BsonDocument>
             {
                 Validator = new BsonDocument("forceFailure", true)
@@ -143,7 +140,7 @@ public class GenesisTests
             await service.Decide(w, q.Id, 1, QuestionState.Resolved, "Mara", "Agreed");
             await Assert.ThrowsAsync<ArgumentException>(() => service.Decide(w, q.Id, 1, QuestionState.Open, "", ""));
             await service.SaveSubject(w, operation, 1, "Old Mill", "Riverside", []);
-            await Assert.ThrowsAsync<ArgumentException>(() => service.SaveSubject(w, operation, 1, "Stale", "", []));
+            await Assert.ThrowsAsync<SubjectConflictException>(() => service.SaveSubject(w, operation, 1, "Stale", "", []));
             await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => service.SaveSubject(w, Id(), 0, "Mill", "", [])));
             atlas = await service.Read(w);
             Assert.Equal(2, atlas.Subjects.Count(s => s.Name == "Mill"));

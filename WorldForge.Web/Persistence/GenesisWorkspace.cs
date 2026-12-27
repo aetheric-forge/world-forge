@@ -1,9 +1,6 @@
-using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text.Json;
-using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using WorldForge.Web.Domain;
@@ -11,10 +8,10 @@ using static WorldForge.Web.Domain.Genesis;
 
 namespace WorldForge.Web.Persistence;
 
+public sealed class SubjectConflictException() : ArgumentException("Subject changed or unavailable. Refresh.");
+
 public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDatabase db,
-    IWorldCatalogue worlds, AuthenticationStateProvider auth, TimeProvider clock,
-    ILogger<GenesisWorkspace> log,
-    [FromKeyedServices("WorldForge.Contribute")] Func<ClaimsPrincipal, string, CancellationToken, Task<Guid?>>? grant = null)
+    WorldAccess access, TimeProvider clock)
 {
     readonly IMongoCollection<Subject> subjects = db.GetCollection<Subject>("subjects");
     readonly IMongoCollection<Classification> classes = db.GetCollection<Classification>("classifications");
@@ -25,20 +22,8 @@ public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDat
 
     async Task<Credit?> Access(string world)
     {
-        var user = (await auth.GetAuthenticationStateAsync()).User;
-        if (user.Identity?.IsAuthenticated != true || await worlds.FindAsync(world) is not { Phase: WorldPhase.Genesis })
-            throw new UnauthorizedAccessException();
-        if (grant == null) return null;
-        try
-        {
-            var actor = await grant(user, world, CancellationToken.None);
-            return actor is Guid id && id != Guid.Empty ? new(id.ToString("N"), clock.GetUtcNow().UtcDateTime) : null;
-        }
-        catch (Exception ex)
-        {
-            log.LogWarning(ex, "Genesis contribution grant unavailable");
-            return null;
-        }
+        var principal = await access.GenesisContributor(world, CancellationToken.None);
+        return principal is Guid id ? new(id.ToString("N"), clock.GetUtcNow().UtcDateTime) : null;
     }
 
     async Task<Credit> Write(string world)
@@ -118,6 +103,7 @@ public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDat
         var filter = Builders<T>.Filter;
         var result = await collection.ReplaceOneAsync(filter.Eq(x => x.WorldId, item.WorldId)
             & filter.Eq(x => x.Id, item.Id) & filter.Eq("Revision", revision), item);
+        if (result.MatchedCount != 1 && item is Subject) throw new SubjectConflictException();
         if (result.MatchedCount != 1) throw new ArgumentException("Another contributor made a change. Copy your draft and refresh.");
     }
 
@@ -127,6 +113,13 @@ public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDat
         var current = await subjects.Find(x => x.WorldId == world && x.Id == subject.Id &&
             x.Revision == subject.Revision).FirstOrDefaultAsync();
         return current?.Images ?? throw new ArgumentException("Subject changed. Refresh to load images.");
+    }
+
+    internal async Task<Subject?> ReadSubject(string world, string id, CancellationToken ct)
+    {
+        await access.GenesisContributor(world, ct);
+        return await subjects.Find(x => x.WorldId == world && x.Id == id && x.Deleted == null)
+            .Project<Subject>(Builders<Subject>.Projection.Exclude(x => x.Images)).FirstOrDefaultAsync(ct);
     }
 
     public async Task SaveSubject(string world, string id, int revision, string name, string summary, string[] labels,
@@ -147,7 +140,7 @@ public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDat
         var names = labels.Select(n => Line(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var ids = names.Select(n => Hash(world, n.ToUpperInvariant())).ToArray();
         var previous = revision == 0 ? null : await subjects.Find(x => x.WorldId == world && x.Id == id
-            && x.Deleted == null && x.Revision == revision).FirstOrDefaultAsync() ?? throw new ArgumentException("Subject changed or unavailable. Refresh.");
+            && x.Deleted == null && x.Revision == revision).FirstOrDefaultAsync() ?? throw new SubjectConflictException();
         for (int i = 0; i < names.Length; i++)
         {
             var key = ids[i];

@@ -1,6 +1,6 @@
 @page "/world-forge"
 @rendermode InteractiveServer
-@inject IWorldCatalogue Catalogue
+@inject WorldForge.Web.Persistence.WorldAccess Catalogue
 @inject ILogger<Home> Logger
 <PageTitle>World Forge</PageTitle>
 <section class="wf-intro">
@@ -8,7 +8,7 @@
         <h1>World Forge</h1>
         <p>Where worlds take on a life of their own.</p>
     </div>
-    <AuthorizeView Policy="WorldForge.Create">
+    <AuthorizeView Policy="WorldForge.Found">
         <a class="wf-button" href="/world-forge/worlds/new">Found a world</a>
     </AuthorizeView>
 </section>
@@ -27,7 +27,7 @@
         <div class="wf-empty">
             <h3>No worlds have been founded yet.</h3>
             <p>Every world begins with a premise. Establish the foundations for a world that others can build upon.</p>
-            <AuthorizeView Policy="WorldForge.Create">
+            <AuthorizeView Policy="WorldForge.Found">
                 <a href="/world-forge/worlds/new">Found the first world</a>
             </AuthorizeView>
         </div>

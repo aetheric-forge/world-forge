@@ -1,6 +1,6 @@
 @page "/world-forge/worlds/{Id}"
 @rendermode InteractiveServer
-@inject IWorldCatalogue Catalogue
+@inject WorldForge.Web.Persistence.WorldAccess Catalogue
 @inject ILogger<WorldDetail> Logger
 <PageTitle>@(world?.Name ?? "World") · World Forge</PageTitle>
 <a class="wf-link" href="/world-forge">← Worlds</a>
