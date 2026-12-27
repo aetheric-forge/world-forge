@@ -7,7 +7,7 @@ namespace WorldForge.Web.Persistence;
 
 // The host supplies a freshly resolved World Forge participant. This store never
 // admits participants and exposes no browser or MCP administration endpoint.
-public sealed class WorldGrantStore(IMongoDatabase database, TimeProvider clock)
+public sealed class WorldGrantStore(IMongoDatabase database, TimeProvider clock) : IWorldPermissions
 {
     private sealed record Revocation(string Issuer, string Reason, long At);
     private sealed record Assignment(string Id, string Participant, string Role, string Scope,
@@ -60,8 +60,29 @@ public sealed class WorldGrantStore(IMongoDatabase database, TimeProvider clock)
         return result.ModifiedCount == 1;
     }
 
+    IFindFluent<Assignment, Assignment> Effective(Guid participant, WorldRole role)
+    {
+        var subject = participant.ToString("N");
+        var name = role.ToString();
+        var now = clock.GetUtcNow().UtcTicks;
+        return grants.Find(g => g.Participant == subject && g.Role == name && g.Revoked == null &&
+            g.EffectiveAt > 0 && g.EffectiveAt <= now);
+    }
+
+    public async Task<ReaderScope> ReadersAsync(Guid participant, CancellationToken ct)
+    {
+        if (participant == Guid.Empty) return new(false, []);
+        var scopes = await Effective(participant, WorldRole.Reader)
+            .Project(g => g.Scope).ToListAsync(ct);
+        return scopes.Contains(Institution) ? new(true, [])
+            : new(false, scopes.Where(WorldGrant.ValidWorld).Distinct().ToArray());
+    }
+
     public Task<bool> AllowsAsync(Guid participant, string operation, string? world, CancellationToken ct)
     {
+        if (operation == "Browse" && world == null) return CanBrowse();
+        async Task<bool> CanBrowse() => (await ReadersAsync(participant, ct)).Any;
+
         WorldRole? role = operation switch
         {
             "Read" => WorldRole.Reader,
@@ -72,12 +93,9 @@ public sealed class WorldGrantStore(IMongoDatabase database, TimeProvider clock)
         if (participant == Guid.Empty || role == null || (world != null && !WorldGrant.ValidWorld(world)))
             return Task.FromResult(false);
 
-        var subject = participant.ToString("N");
-        var name = role.Value.ToString();
+        var effective = Effective(participant, role.Value);
         var scope = world ?? Institution;
-        var now = clock.GetUtcNow().UtcTicks;
-        return grants.Find(g => g.Participant == subject && g.Role == name &&
-            (g.Scope == Institution || g.Scope == scope) && g.Revoked == null &&
-            g.EffectiveAt > 0 && g.EffectiveAt <= now).AnyAsync(ct);
+        effective.Filter &= Builders<Assignment>.Filter.Where(g => g.Scope == Institution || g.Scope == scope);
+        return effective.AnyAsync(ct);
     }
 }

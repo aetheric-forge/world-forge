@@ -41,10 +41,10 @@ public sealed class WorldForgeFactory : IInstitutionFactory, IInstitutionQueries
         new(new("world-forge", Catalogue, OperationKind.Query, [],
             new("WorldSummary", [new("id", FieldType.String), new("name", FieldType.String),
                 new("phase", FieldType.String)], Many: true),
-            "WorldForge.Read", "Institution", "Institution-wide Reader grant required.", CanListAsync),
-            async (services, actor, ct) =>
+            "WorldForge.Read", "World", "Lists only worlds covered by current Reader grants.", CanListAsync),
+            async (services, request, ct) =>
         {
-            var worlds = await services.GetRequiredService<IWorldCatalogue>().ListAsync(ct);
+            var worlds = await Invocation(services, request).ListAsync(ct);
             // Only catalogue metadata is shared. Never serialize founder identities or Genesis material.
             return worlds.Select(w => new { id = w.Id, name = w.Name, phase = w.Phase.ToString() }).ToArray();
         })
@@ -54,12 +54,14 @@ public sealed class WorldForgeFactory : IInstitutionFactory, IInstitutionQueries
     {
         if (request.Permission != "WorldForge.Read" || request.Institution != "world-forge"
             || request.Capability != "world-forge.worlds" || request.Kind != OperationKind.Query) return false;
-        var allows = services.GetRequiredKeyedService<Func<Guid, string, string?, CancellationToken, Task<bool>>>(
-            "WorldForge.Allows");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(2));
-        return await allows(request.Actor.ParticipantId, "Read", null, timeout.Token);
+        return (await Invocation(services, request).Scope(timeout.Token)).Any;
     }
+
+    internal static WorldAccess Invocation(IServiceProvider services, CapabilityRequest request) =>
+        WorldAccess.ForInvocation(services.GetRequiredService<IWorldCatalogue>(),
+            services.GetRequiredService<IWorldPermissions>(), request);
 
     public Type ContractType => typeof(IWorldForge);
     public IInstitutionTemplate Template { get; } = InstitutionTemplateBuilder.Create()
@@ -80,6 +82,8 @@ public sealed class WorldForgeFactory : IInstitutionFactory, IInstitutionQueries
         services.AddKeyedSingleton<IMongoClient>("WorldForge", (_, _) => new MongoClient(options.ToConnectionString()));
         services.AddKeyedSingleton<IMongoDatabase>("WorldForge", (sp, _) =>
             sp.GetRequiredKeyedService<IMongoClient>("WorldForge").GetDatabase(options.DatabaseName));
+        services.AddSingleton<IWorldPermissions>(sp => sp.GetRequiredService<WorldGrantStore>());
+        services.AddScoped(sp => BrowserAccess.Create(sp));
         services.AddScoped<GenesisWorkspace>();
         services.AddScoped<WorldGrantAdministration>();
         services.AddSingleton(sp => new WorldGrantStore(sp.GetRequiredKeyedService<IMongoDatabase>("WorldForge"),
