@@ -17,6 +17,32 @@ public class CatalogueQueryTests
     }
 
     [Fact]
+    public async Task CommandsDeclareTypedInputsAndRejectDirectCallsWithoutGrants()
+    {
+        var actor = new QueryActor(Guid.NewGuid(), Guid.NewGuid(), "issuer", "subject", null, Guid.NewGuid());
+        var factory = new WorldForgeFactory();
+        using var services = new ServiceCollection().AddSingleton<IWorldCatalogue>(new Catalogue())
+            .AddSingleton<IWorldPermissions>(new FixturePermissions(actor.ParticipantId, () => new(false, []), () => false))
+            .BuildServiceProvider();
+        foreach (var command in factory.Commands)
+        {
+            var contract = command.Contract;
+            Assert.Contains(contract.Definition, factory.Template.Capabilities);
+            Assert.Equal(OperationKind.Command, contract.Kind);
+            Assert.All(contract.Input, f => Assert.Equal(FieldType.String, f.Type));
+            var founding = contract.Definition.Name == "found-world";
+            Assert.Equal(founding ? new[] { "operationId", "name", "premise" } : new[] { "operationId", "world", "name" },
+                contract.Input.Where(f => f.Required).Select(f => f.Name));
+            var request = new CapabilityRequest(actor, "world-forge", "world-forge." + contract.Definition.Name,
+                OperationKind.Command, contract.Permission, null);
+            Assert.False(await contract.AuthorizeAsync(services, request, default));
+            var direct = request with { Arguments = JsonSerializer.SerializeToElement(new
+                { operationId = Guid.NewGuid(), name = "Test", world = Genesis.Id(), premise = "Test" }) };
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => command.ExecuteAsync(services, direct, default));
+        }
+    }
+
+    [Fact]
     public async Task GenesisDiscoveryRequiresCurrentReaderAndMatchingOperation()
     {
         var factory = new WorldForgeFactory();
@@ -25,7 +51,7 @@ public class CatalogueQueryTests
         using var services = new ServiceCollection().AddSingleton<IWorldCatalogue>(new Catalogue())
             .AddSingleton<IWorldPermissions>(new FixturePermissions(participant, () => scope, () => false))
             .BuildServiceProvider();
-        Assert.Empty(((IInstitutionQueries)factory).Commands);
+        Assert.Equal(2, factory.Commands.Count);
         Assert.Equal(9, factory.Queries.Count);
         foreach (var query in factory.Queries)
         {

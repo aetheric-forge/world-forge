@@ -66,7 +66,7 @@ foreign subject or question returns `Unavailable` within an authorized world.
 | --- | --- | --- |
 | world | None | ID, name and premise |
 | subjects | Optional search | IDs, names, summaries and revisions |
-| subject | id | One subject including Markdown details and classification IDs |
+| subject | id | One subject including Markdown details, classification IDs and createdByCaller |
 | classifications | None | Classification IDs and names |
 | relationship-types | None | IDs, forward and inverse wording, symmetry |
 | relationships | None | Connection IDs, endpoints and definition IDs |
@@ -80,4 +80,42 @@ matches literal case-insensitive text in names or summaries. More than
 120 characters or control characters return `InvalidSearch`. Subjects sort
 by name then ID. Other lists sort by ID except decision history. Pages are
 live reads and can shift during edits. No media bytes, founder or actor
-identities, internal request data or write operations are exposed.
+identities or internal request data are exposed by these queries.
+
+## Campus commands
+
+Use `campus_execute` with institution `world-forge`, the full capability
+name below and a `command` object. Supply a fresh hyphenated UUID string as
+`operationId` for each intended creation. The gateway assigns a separate
+correlation to each call. Never send credentials or actor fields in the object.
+
+| Capability | Required fields besides operationId | Optional | Effective grants |
+| --- | --- | --- | --- |
+| `world-forge.found-world` | name, premise | None | Institution-wide Reader and Creator |
+| `world-forge.create-subject` | world, name | summary | Reader and Contributor on the same Genesis world |
+
+Names have 1–120 characters. A premise has 1–4000 characters. Use a
+single-line subject name and at most 250 characters across three summary
+lines. Discovery offers subject creation if at least one Genesis world
+is covered by both grants. The requested target is checked independently.
+Founding conveys no contribution rights.
+
+The creation receipt contains `operationId`, `id`, `world`, `principal`
+and `participant`. The latter two are the caller's own Campus IDs. For a
+new world, id equals world. New founding records keep the verified issuer,
+subject and authentication scheme. Genesis credit records both Campus IDs.
+The subject query returns `createdByCaller` only as a boolean. It is true
+when the stored creation credit matches both caller IDs. Older records
+without participant credit return false.
+
+After a timeout, retry with the same UUID, command, actor, target and
+content. The document ID is derived from the principal, participant,
+capability, target and UUID. MongoDB enforces uniqueness on insert. An
+identical retry returns the original creation receipt even after a later
+edit. Different valid content under that key returns `OperationConflict`.
+Changing target, actor or operation starts a separate creation. Invalid
+IDs return `InvalidOperationId` and domain validation returns `InvalidInput`.
+Permission checks apply to retries. A receipt confirms creation, not the
+current revision. Use `world-forge.subject` to read current state. A retry
+never replaces or restores a subject. Existing browser edits still compare
+revisions. No edit, delete or lifecycle command is exposed.

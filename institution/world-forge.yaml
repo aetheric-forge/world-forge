@@ -8,6 +8,12 @@ domains: []
 organizations: []
 roles: []
 capabilities:
+  - id: found-world
+    name: Found World
+    description: Found a Genesis world.
+  - id: create-subject
+    name: Create Subject
+    description: Create a subject in a Genesis world.
   - id: worlds
     name: Worlds
     description: List world identifiers, names and lifecycle phases.

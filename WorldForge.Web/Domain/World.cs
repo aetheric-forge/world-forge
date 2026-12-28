@@ -9,6 +9,9 @@ public sealed record World
     public required string FounderSubject { get; init; }
     public required string FounderScheme { get; init; }
     public required DateTime FoundedAtUtc { get; init; }
+    public string? FounderPrincipal { get; init; }
+    public string? FounderParticipant { get; init; }
+    public string? FounderIssuer { get; init; }
     public WorldPhase Phase { get; init; } = WorldPhase.Genesis;
 
     public static World Found(string name, string premise, string subject, string scheme, DateTimeOffset now)
@@ -34,6 +37,8 @@ public enum WorldPhase { Genesis, Incubation, Emergence, Continuity }
 public interface IWorldCatalogue
 {
     Task<IReadOnlyList<World>> ListAsync(string[]? ids = null, CancellationToken ct = default);
+    async Task<bool> HasGenesisAsync(string[]? ids, CancellationToken ct) =>
+        (await ListAsync(ids, ct)).Any(w => w.Phase == WorldPhase.Genesis);
     Task<World?> FindAsync(string id, CancellationToken ct = default);
     Task AddAsync(World world, CancellationToken ct = default);
 }

@@ -5,6 +5,9 @@ using WorldForge.Web.Persistence;
 internal sealed class FixturePermissions(Guid participant, Func<ReaderScope> readers, Func<bool> edit)
     : IWorldPermissions
 {
+    public Task<ReaderScope> ContributorsAsync(Guid id, CancellationToken ct) =>
+        Task.FromResult(new ReaderScope(id == participant && edit(), []));
+
     public Task<ReaderScope> ReadersAsync(Guid id, CancellationToken ct) =>
         Task.FromResult(id == participant ? readers() : new ReaderScope(false, []));
 
