@@ -26,7 +26,7 @@ public sealed class ScopedGenesisTests
         }
     }
 
-    // The write and receipt simulation stays test-only.
+    // Revision-checked edits remain a test-only adapter.
     static GenesisWorkspace Workspace(IServiceProvider sp, CapabilityRequest request) =>
         new(sp.GetRequiredService<IMongoDatabase>(), WorldForgeFactory.Invocation(sp, request), TimeProvider.System);
 
@@ -53,6 +53,82 @@ public sealed class ScopedGenesisTests
         }
         catch (SubjectConflictException) { return new ApplicationFailure("RevisionConflict", true); }
         return await Read(sp, request, ct);
+    }
+
+    [MongoFact]
+    public async Task CommandsShareBrowserStateAndRetriesNeverOverwriteEdits()
+    {
+        using var client = new MongoClient("mongodb://127.0.0.1:37029/?directConnection=true&serverSelectionTimeoutMS=5000");
+        var db = client.GetDatabase("test_commands_" + Genesis.Id());
+        try
+        {
+            var worlds = new MongoWorldCatalogue(db);
+            var grants = new WorldGrantStore(db, TimeProvider.System);
+            var actor = new QueryActor(Guid.NewGuid(), Guid.NewGuid(), "issuer", "agent", null, Guid.NewGuid());
+            using var sp = new ServiceCollection().AddSingleton<IWorldCatalogue>(worlds)
+                .AddSingleton<IWorldPermissions>(grants).AddKeyedSingleton<IMongoDatabase>("WorldForge", db)
+                .AddSingleton(TimeProvider.System).BuildServiceProvider();
+            var commands = new WorldForgeFactory().Commands.ToDictionary(c => c.Contract.Definition.Name);
+            var issuer = Guid.NewGuid();
+            async Task<Guid> Grant(WorldRole role, string? target = null)
+            {
+                var id = Guid.NewGuid();
+                await grants.RecordAsync(new(id, actor.ParticipantId, role, target, "fixture", "test",
+                    DateTimeOffset.UtcNow), issuer);
+                return id;
+            }
+            CapabilityRequest Request(string name, object? args = null) => new(actor with { Correlation = Guid.NewGuid() },
+                "world-forge", "world-forge." + name, OperationKind.Command, commands[name].Contract.Permission,
+                args == null ? null : JsonSerializer.SerializeToElement(args));
+            Task<bool> Available(string name) => commands[name].Contract.AuthorizeAsync(sp, Request(name), default);
+            Task<object> Run(string name, object args) => commands[name].ExecuteAsync(sp, Request(name, args), default);
+
+            const string found = "found-world", create = "create-subject";
+            var input = new { operationId = Guid.NewGuid(), name = "Delta", premise = "An island" };
+            await Grant(WorldRole.Reader);
+            Assert.False(await Available(found));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(found, input));
+            var creator = await Grant(WorldRole.Creator);
+            Assert.True(await Available(found));
+            var receipts = await Task.WhenAll(Run(found, input), Run(found, input));
+            Assert.Equal(receipts[0], receipts[1]);
+            var world = Assert.Single(await worlds.ListAsync());
+            Assert.Equal(actor.Subject, world.FounderSubject);
+            Assert.Equal(actor.Issuer, world.FounderIssuer);
+            Assert.Equal("CampusBearer", world.FounderScheme);
+            Assert.Equal(actor.PrincipalId.ToString("N"), world.FounderPrincipal);
+            Assert.Equal(actor.ParticipantId.ToString("N"), world.FounderParticipant);
+            var contribution = new { operationId = Guid.NewGuid(), world = world.Id, name = "Signal Tower" };
+            Assert.False(await Available(create));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(create, contribution));
+            await grants.RevokeAsync(creator, issuer, "withdraw");
+            var writer = await Grant(WorldRole.Contributor, world.Id);
+            Assert.False(await Available(found));
+            Assert.True(await Available(create));
+            Assert.Equal("InvalidOperationId", Assert.IsType<ApplicationFailure>(
+                await Run(create, contribution with { operationId = Guid.Empty })).Code);
+            Assert.Equal("InvalidInput", Assert.IsType<ApplicationFailure>(
+                await Run(create, contribution with { name = " " })).Code);
+            var results = await Task.WhenAll(Run(create, contribution), Run(create, contribution));
+            Assert.Equal(results[0], results[1]);
+            var ui = new GenesisWorkspace(db, FixturePermissions.Access(worlds, world.Id, Guid.NewGuid(), () => true),
+                TimeProvider.System);
+            var subject = Assert.Single((await ui.Read(world.Id)).Subjects);
+            Assert.Equal(actor.PrincipalId.ToString("N"), subject.Created.Principal);
+            Assert.Equal(actor.ParticipantId.ToString("N"), subject.Created.Participant);
+            Assert.Contains("Signal Tower", await GenesisTests.Render(db, worlds, world.Id, null));
+            await ui.SaveSubject(world.Id, subject.Id, 1, "Rebuilt Tower", "Updated", []);
+            Assert.Equal(results[0], await Run(create, contribution));
+            var updated = Assert.Single((await ui.Read(world.Id)).Subjects);
+            Assert.Equal(2, updated.Revision);
+            Assert.Equal("Rebuilt Tower", updated.Name);
+            Assert.Equal(subject.Created, updated.Created);
+            Assert.True(Assert.IsType<ApplicationFailure>(await Run(create, contribution with { name = "New" })).Conflict);
+            await grants.RevokeAsync(writer, issuer, "withdraw");
+            Assert.False(await Available(create));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Run(create, contribution));
+        }
+        finally { await client.DropDatabaseAsync(db.DatabaseNamespace.DatabaseName); }
     }
 
     [MongoFact]

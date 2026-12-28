@@ -1,6 +1,9 @@
 namespace WorldForge.Web.Domain;
 
-public record Credit(string Principal, DateTime At);
+public record Credit(string Principal, DateTime At)
+{
+    public string? Participant { get; init; }
+}
 public abstract record Entry(string Id, string WorldId, Credit Created, string Request);
 public record Subject(string Id, string WorldId, Credit Created, string Request, string Name,
     string Summary, string[] Classes, int Revision, Credit Updated) : Entry(Id, WorldId, Created, Request)

@@ -69,10 +69,16 @@ public sealed class WorldGrantStore(IMongoDatabase database, TimeProvider clock)
             g.EffectiveAt > 0 && g.EffectiveAt <= now);
     }
 
-    public async Task<ReaderScope> ReadersAsync(Guid participant, CancellationToken ct)
+    public Task<ReaderScope> ReadersAsync(Guid participant, CancellationToken ct) =>
+        ScopeAsync(participant, WorldRole.Reader, ct);
+
+    public Task<ReaderScope> ContributorsAsync(Guid participant, CancellationToken ct) =>
+        ScopeAsync(participant, WorldRole.Contributor, ct);
+
+    async Task<ReaderScope> ScopeAsync(Guid participant, WorldRole role, CancellationToken ct)
     {
         if (participant == Guid.Empty) return new(false, []);
-        var scopes = await Effective(participant, WorldRole.Reader)
+        var scopes = await Effective(participant, role)
             .Project(g => g.Scope).ToListAsync(ct);
         return scopes.Contains(Institution) ? new(true, [])
             : new(false, scopes.Where(WorldGrant.ValidWorld).Distinct().ToArray());

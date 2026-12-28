@@ -10,6 +10,7 @@ public sealed record ReaderScope(bool All, string[] Worlds)
 
 public interface IWorldPermissions
 {
+    Task<ReaderScope> ContributorsAsync(Guid participant, CancellationToken ct);
     Task<ReaderScope> ReadersAsync(Guid participant, CancellationToken ct);
     Task<bool> AllowsAsync(Guid participant, string operation, string? world, CancellationToken ct);
 }
@@ -23,7 +24,9 @@ public sealed class WorldAccess(IWorldCatalogue catalogue, IWorldPermissions per
         CapabilityRequest request)
     {
         if (request.Institution != "world-forge") throw new UnauthorizedAccessException();
-        return new(catalogue, permissions, _ => Task.FromResult(request.Actor));
+        return new(catalogue, permissions, _ => Task.FromResult(request.Actor),
+            request.Kind == OperationKind.Command && request.Capability == "world-forge.found-world"
+                ? "CampusBearer" : null);
     }
 
     async Task<QueryActor> Caller(CancellationToken ct)
@@ -56,24 +59,53 @@ public sealed class WorldAccess(IWorldCatalogue catalogue, IWorldPermissions per
     public async Task<World?> FindAsync(string id, CancellationToken ct = default) =>
         (await Target(id, ct)).World;
 
-    internal async Task<Guid?> GenesisContributor(string id, CancellationToken ct)
+    internal async Task<bool> CanContribute(string? target, CancellationToken ct)
+    {
+        if (target != null)
+        {
+            var (actor, world) = await Target(target, ct);
+            return world?.Phase == WorldPhase.Genesis &&
+                await permissions.AllowsAsync(actor.ParticipantId, "Contribute", target, ct);
+        }
+
+        var participant = (await Caller(ct)).ParticipantId;
+        var writers = await permissions.ContributorsAsync(participant, ct);
+        if (!writers.Any) return false;
+        var readers = await permissions.ReadersAsync(participant, ct);
+        var ids = writers.All ? (readers.All ? null : readers.Worlds)
+            : readers.All ? writers.Worlds : writers.Worlds.Intersect(readers.Worlds).ToArray();
+        return ids is not { Length: 0 } && await catalogue.HasGenesisAsync(ids, ct);
+    }
+
+    internal async Task<QueryActor?> GenesisContributor(string id, CancellationToken ct)
     {
         var (actor, world) = await Target(id, ct);
         if (world?.Phase != WorldPhase.Genesis) throw new UnauthorizedAccessException();
         return await permissions.AllowsAsync(actor.ParticipantId, "Contribute", id, ct)
-            ? actor.PrincipalId : null;
+            ? actor : null;
     }
+
+    internal async Task<bool> CanFound(CancellationToken ct) =>
+        await CanFound(await Caller(ct), ct);
+
+    async Task<bool> CanFound(QueryActor actor, CancellationToken ct) =>
+        !string.IsNullOrWhiteSpace(verifiedScheme) &&
+        await permissions.AllowsAsync(actor.ParticipantId, "Read", null, ct) &&
+        await permissions.AllowsAsync(actor.ParticipantId, "Create", null, ct);
 
     // Founding retains the original institution-wide Reader prerequisite.
     internal async Task<string> FoundAsync(string name, string premise, TimeProvider clock,
-        CancellationToken ct = default)
+        CancellationToken ct = default, string? creationId = null)
     {
         var actor = await Caller(ct);
-        if (string.IsNullOrWhiteSpace(verifiedScheme) ||
-            !await permissions.AllowsAsync(actor.ParticipantId, "Read", null, ct) ||
-            !await permissions.AllowsAsync(actor.ParticipantId, "Create", null, ct))
-            throw new UnauthorizedAccessException();
-        var world = World.Found(name, premise, actor.Subject, verifiedScheme, clock.GetUtcNow());
+        if (!await CanFound(actor, ct)) throw new UnauthorizedAccessException();
+        var world = World.Found(name, premise, actor.Subject, verifiedScheme!, clock.GetUtcNow()) with
+        {
+            FounderPrincipal = actor.PrincipalId.ToString("N"),
+            FounderParticipant = actor.ParticipantId.ToString("N"),
+            FounderIssuer = actor.Issuer
+        };
+        if (creationId != null) world = world with { Id = creationId };
         await catalogue.AddAsync(world, ct);
         return world.Id;
     }

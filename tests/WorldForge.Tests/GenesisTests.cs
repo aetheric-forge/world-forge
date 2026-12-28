@@ -48,7 +48,7 @@ public class GenesisTests
             Task.FromResult(new AuthenticationState(new ClaimsPrincipal(new ClaimsIdentity("test"))));
     }
 
-    static async Task<string> Render(IMongoDatabase db, IWorldCatalogue catalogue, string world, Guid? contributor)
+    internal static async Task<string> Render(IMongoDatabase db, IWorldCatalogue catalogue, string world, Guid? contributor)
     {
         var services = new ServiceCollection();
         services.AddLogging();

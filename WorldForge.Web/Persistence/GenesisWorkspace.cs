@@ -8,6 +8,8 @@ using static WorldForge.Web.Domain.Genesis;
 
 namespace WorldForge.Web.Persistence;
 
+public sealed class SubmissionConflictException() : ArgumentException("The earlier submission differs. Refresh before starting another.");
+
 public sealed class SubjectConflictException() : ArgumentException("Subject changed or unavailable. Refresh.");
 
 public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDatabase db,
@@ -22,8 +24,9 @@ public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDat
 
     async Task<Credit?> Access(string world)
     {
-        var principal = await access.GenesisContributor(world, CancellationToken.None);
-        return principal is Guid id ? new(id.ToString("N"), clock.GetUtcNow().UtcDateTime) : null;
+        var actor = await access.GenesisContributor(world, CancellationToken.None);
+        return actor == null ? null : new(actor.PrincipalId.ToString("N"), clock.GetUtcNow().UtcDateTime)
+            { Participant = actor.ParticipantId.ToString("N") };
     }
 
     async Task<Credit> Write(string world)
@@ -85,7 +88,7 @@ public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDat
         var old = await collection.Find(x => x.WorldId == entry.WorldId && x.Id == entry.Id).FirstOrDefaultAsync();
         if (old == null) return false;
         if (old.Created.Principal != entry.Created.Principal || old.Request != entry.Request)
-            throw new ArgumentException("The earlier submission differs. Refresh before starting another.");
+            throw new SubmissionConflictException();
         return true;
     }
 

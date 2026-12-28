@@ -51,6 +51,8 @@ public sealed class WorldForgeFactory : IInstitutionFactory, IInstitutionQueries
         .. GenesisQueries.All
     ];
 
+    public IReadOnlyCollection<InstitutionCommand> Commands => GenesisCommands.All;
+
     static async Task<bool> CanListAsync(IServiceProvider services, CapabilityRequest request, CancellationToken ct)
     {
         if (request.Permission != "WorldForge.Read" || request.Institution != "world-forge"
@@ -78,6 +80,7 @@ public sealed class WorldForgeFactory : IInstitutionFactory, IInstitutionQueries
             .WithDescriptor("World Forge", new Version(0, 1, 0), "Collaborative creation and stewardship of persistent fictional worlds.")
             .AddCapability(Catalogue);
         foreach (var query in GenesisQueries.All) builder.AddCapability(query.Contract.Definition);
+        foreach (var command in GenesisCommands.All) builder.AddCapability(command.Contract.Definition);
         return builder
             .AddResource(new ResourceDefinition("World Forge storage", "knowledge", "World identities, founding premises and provenance."))
             .Build();

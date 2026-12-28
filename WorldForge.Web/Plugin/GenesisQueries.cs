@@ -21,12 +21,12 @@ internal static class GenesisQueries
     [
         Query("world", "Read a Genesis world and its founding premise.", [WorldId],
             new("GenesisWorld", [Id, Text("name"), Text("premise")]),
-            (db, w, args, ct) => Task.FromResult<object>(new { id = w.Id, name = w.Name, premise = w.Premise })),
+            (db, w, args, _, ct) => Task.FromResult<object>(new { id = w.Id, name = w.Name, premise = w.Premise })),
 
         Query("subjects", "List subjects or search names and summaries by literal text.",
             [WorldId, new("search", FieldType.String, false), Offset],
             new("SubjectSummary", [Id, Text("name"), Text("summary"), Revision], Many: true),
-            async (db, w, args, ct) =>
+            async (db, w, args, _, ct) =>
             {
                 var f = Builders<Subject>.Filter;
                 var filter = f.Where(x => x.WorldId == w.Id && x.Deleted == null);
@@ -45,8 +45,8 @@ internal static class GenesisQueries
 
         Query("subject", "Read one subject with details and classification IDs.", [WorldId, Id],
             new("SubjectDetail", [Id, Text("name"), Text("summary"), Text("details"),
-                new("classes", FieldType.Strings), Revision]),
-            async (db, w, args, ct) =>
+                new("classes", FieldType.Strings), Revision, new("createdByCaller", FieldType.Boolean)]),
+            async (db, w, args, actor, ct) =>
             {
                 var id = args.GetProperty("id").GetString();
                 var subject = await db.GetCollection<Subject>("subjects")
@@ -54,32 +54,34 @@ internal static class GenesisQueries
                     .Project<Subject>(Builders<Subject>.Projection.Exclude(x => x.Images)).FirstOrDefaultAsync(ct);
                 if (subject == null) return new ApplicationFailure("Unavailable");
                 return new { id = subject.Id, name = subject.Name, summary = subject.Summary,
-                    details = subject.Details, classes = subject.Classes, revision = subject.Revision };
+                    details = subject.Details, classes = subject.Classes, revision = subject.Revision,
+                    createdByCaller = subject.Created?.Principal == actor.PrincipalId.ToString("N") &&
+                        subject.Created.Participant == actor.ParticipantId.ToString("N") };
             }),
 
         Query("classifications", "List subject classification names.", [WorldId, Offset],
             new("Classification", [Id, Text("name")], Many: true),
-            async (db, w, args, ct) => await db.GetCollection<Classification>("classifications")
+            async (db, w, args, _, ct) => await db.GetCollection<Classification>("classifications")
                 .Find(x => x.WorldId == w.Id).SortBy(x => x.Id).Skip(Start(args)).Limit(PageSize)
                 .Project(x => new { id = x.Id, name = x.Name }).ToListAsync(ct)),
 
         Query("relationship-types", "List relationship wording and symmetry.", [WorldId, Offset],
             new("RelationshipType", [Id, Text("forward"), Text("inverse"), new("symmetric", FieldType.Boolean)], Many: true),
-            async (db, w, args, ct) => await db.GetCollection<Definition>("relationshipTypes")
+            async (db, w, args, _, ct) => await db.GetCollection<Definition>("relationshipTypes")
                 .Find(x => x.WorldId == w.Id).SortBy(x => x.Id).Skip(Start(args)).Limit(PageSize)
                 .Project(x => new { id = x.Id, forward = x.Forward, inverse = x.Inverse, symmetric = x.Symmetric })
                 .ToListAsync(ct)),
 
         Query("relationships", "List connections by subject and relationship type IDs.", [WorldId, Offset],
             new("Relationship", [Id, Text("from"), Text("to"), Text("definition")], Many: true),
-            async (db, w, args, ct) => await db.GetCollection<Connection>("relationships")
+            async (db, w, args, _, ct) => await db.GetCollection<Connection>("relationships")
                 .Find(x => x.WorldId == w.Id).SortBy(x => x.Id).Skip(Start(args)).Limit(PageSize)
                 .Project(x => new { id = x.Id, from = x.From, to = x.To, definition = x.DefinitionId })
                 .ToListAsync(ct)),
 
         Query("questions", "List creative questions with state and subject IDs.", [WorldId, Offset],
             new("CreativeQuestion", [Id, Text("text"), Text("state"), new("subjects", FieldType.Strings), Revision], Many: true),
-            async (db, w, args, ct) =>
+            async (db, w, args, _, ct) =>
             {
                 var rows = await db.GetCollection<Question>("creativeQuestions")
                     .Find(x => x.WorldId == w.Id && x.Deleted == null).SortBy(x => x.Id).Skip(Start(args)).Limit(PageSize)
@@ -90,7 +92,7 @@ internal static class GenesisQueries
 
         Query("decisions", "Read decision history for a question ID, oldest first.", [WorldId, Id, Offset],
             new("Decision", [Text("state"), Text("answer"), Text("reason"), Text("at")], Many: true),
-            async (db, w, args, ct) =>
+            async (db, w, args, _, ct) =>
             {
                 var id = args.GetProperty("id").GetString();
                 var question = await db.GetCollection<Question>("creativeQuestions")
@@ -106,7 +108,7 @@ internal static class GenesisQueries
     static int Start(JsonElement args) => args.TryGetProperty("offset", out var value) ? value.GetInt32() : 0;
 
     static InstitutionQuery Query(string name, string description, ContractField[] input, ResultContract output,
-        Func<IMongoDatabase, World, JsonElement, CancellationToken, Task<object>> read)
+        Func<IMongoDatabase, World, JsonElement, QueryActor, CancellationToken, Task<object>> read)
     {
         async Task<World?> Target(IServiceProvider sp, CapabilityRequest request, CancellationToken ct)
         {
@@ -132,7 +134,7 @@ internal static class GenesisQueries
                 var args = request.Arguments!.Value;
                 if (args.TryGetProperty("offset", out var offset) && (!offset.TryGetInt32(out var n) || n < 0))
                     return new ApplicationFailure("InvalidOffset");
-                return await read(sp.GetRequiredKeyedService<IMongoDatabase>("WorldForge"), world, args, ct);
+                return await read(sp.GetRequiredKeyedService<IMongoDatabase>("WorldForge"), world, args, request.Actor, ct);
             });
     }
 }
