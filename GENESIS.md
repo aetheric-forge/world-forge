@@ -39,7 +39,7 @@ Never bind actor fields from operation arguments. Participant IDs select
 grants, principal IDs identify contributions, and the verified browser
 scheme and external subject establish founding provenance.
 
-The parameterless `world-forge.worlds` query is the only published operation.
+The parameterless `world-forge.worlds` query remains the catalogue entry point.
 Discovery checks for a current Reader assignment without returning any
 targets. Invocation recomputes the union of effective scopes. Browser search
 runs over this filtered list. Direct reads check the canonical ID separately.
@@ -54,8 +54,30 @@ draft, and explicitly submit its new expected revision. A readback observes
 current state and may include a later writer's changes. The fixture preserves
 omitted details and images and replaces labels explicitly.
 
-For Increment 3, scalar fields and string arrays cover subject summaries
-and IDs. Return related records through separate bounded queries where
-possible. Embedded relationship objects or ordered decision records with
-their own authors and timestamps would require nested types or separate
-projections. No transport change is needed for this proof.
+## Campus queries
+
+Use the prefix `world-forge.` for each name below. Start with `worlds` and
+pass a Genesis world ID as `world` on every subsequent call. Both the policy
+and the handler check the current Reader grant and phase. An inaccessible,
+missing or non-Genesis world gets the same denial. A missing, deleted or
+foreign subject or question returns `Unavailable` within an authorized world.
+
+| Query | Additional arguments | Result |
+| --- | --- | --- |
+| world | None | ID, name and premise |
+| subjects | Optional search | IDs, names, summaries and revisions |
+| subject | id | One subject including Markdown details and classification IDs |
+| classifications | None | Classification IDs and names |
+| relationship-types | None | IDs, forward and inverse wording, symmetry |
+| relationships | None | Connection IDs, endpoints and definition IDs |
+| questions | None | Question IDs, text, state, subject IDs and revisions |
+| decisions | id of question | State, answer, reason and UTC time, oldest first |
+
+All lists in this table accept an optional nonnegative 32-bit integer
+`offset` and return up to 25 rows. Start at zero, advance by 25 and stop
+at a short page. Invalid offsets return `InvalidOffset`. Subject search
+matches literal case-insensitive text in names or summaries. More than
+120 characters or control characters return `InvalidSearch`. Subjects sort
+by name then ID. Other lists sort by ID except decision history. Pages are
+live reads and can shift during edits. No media bytes, founder or actor
+identities, internal request data or write operations are exposed.

@@ -20,9 +20,9 @@ The Razor module exposes the standard institution plugin package and authenticat
 
 Campus enables the module using WorldForge__Enabled=true when scoped MongoDB configuration is available. WorldForge__MongoDb__Host, Port, DatabaseName, Username, Password and AuthenticationDatabase are institution-owned settings (use the existing provisioning process; do not commit credentials). The binding provisions the forge-worlds database. The initial admin catalogue entry provisions that resource; installation-specific consumer delivery and host activation are a separate operational step.
 
-## Campus capability pilot
+## Campus reads
 
-The factory publishes the read-only `world-forge.worlds` query through its institution template and query contract. It requires active World Forge participation and a current Reader grant. An institution grant lists all worlds. Otherwise the query lists only the union of readable worlds. Results contain only world ID, name and lifecycle phase.
+The factory publishes [read-only Genesis queries](GENESIS.md#campus-queries) alongside the `world-forge.worlds` query through its institution template and query contract. It requires active World Forge participation and a current Reader grant. An institution grant lists all worlds. Otherwise the query lists only the union of readable worlds. Results contain only world ID, name and lifecycle phase.
 
 Game Room belongs to World Forge. Future campaign and session operations use the same institution and World Forge participant identity, with separate campaign roles and visibility rules. No Game Room operations are advertised by this pilot.
 

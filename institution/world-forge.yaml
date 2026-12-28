@@ -11,6 +11,30 @@ capabilities:
   - id: worlds
     name: Worlds
     description: List world identifiers, names and lifecycle phases.
+  - id: world
+    name: World
+    description: Read a Genesis world and its founding premise.
+  - id: subjects
+    name: Subjects
+    description: List subjects or search names and summaries by literal text.
+  - id: subject
+    name: Subject
+    description: Read one subject with details and classification IDs.
+  - id: classifications
+    name: Classifications
+    description: List subject classification names.
+  - id: relationship-types
+    name: Relationship Types
+    description: List relationship wording and symmetry.
+  - id: relationships
+    name: Relationships
+    description: List connections by subject and relationship type IDs.
+  - id: questions
+    name: Questions
+    description: List creative questions with state and subject IDs.
+  - id: decisions
+    name: Decisions
+    description: Read decision history for a question ID, oldest first.
 resources:
   - id: knowledge
     name: World Forge storage
