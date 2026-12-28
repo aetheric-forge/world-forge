@@ -26,7 +26,7 @@ public sealed class ScopedGenesisTests
         }
     }
 
-    // These two handlers exercise the invocation contract without publishing Genesis operations.
+    // The write and receipt simulation stays test-only.
     static GenesisWorkspace Workspace(IServiceProvider sp, CapabilityRequest request) =>
         new(sp.GetRequiredService<IMongoDatabase>(), WorldForgeFactory.Invocation(sp, request), TimeProvider.System);
 
@@ -72,7 +72,7 @@ public sealed class ScopedGenesisTests
             var actor = new QueryActor(Guid.NewGuid(), Guid.NewGuid(), "issuer", "subject", null, Guid.NewGuid());
             var active = true;
             using var sp = new ServiceCollection().AddSingleton<IWorldCatalogue>(worlds)
-                .AddSingleton<IWorldPermissions>(grants).AddSingleton(db)
+                .AddSingleton<IWorldPermissions>(grants).AddSingleton(db).AddKeyedSingleton<IMongoDatabase>("WorldForge", db)
                 .AddSingleton<AuthenticationStateProvider, Session>()
                 .AddKeyedSingleton<Func<ClaimsPrincipal, CancellationToken, Task<QueryActor>>>("WorldForge.Caller",
                     (user, _) => active && user.Identity!.IsAuthenticated ? Task.FromResult(actor) : throw new UnauthorizedAccessException())
@@ -88,7 +88,7 @@ public sealed class ScopedGenesisTests
                 return id;
             }
 
-            var query = Assert.Single(new WorldForgeFactory().Queries);
+            var query = Assert.Single(new WorldForgeFactory().Queries, q => q.Contract.Definition.Name == "worlds");
             var discovery = new CapabilityRequest(actor, "world-forge", "world-forge.worlds", OperationKind.Query,
                 "WorldForge.Read", null);
             var invocation = discovery with { Arguments = JsonSerializer.SerializeToElement(new { }) };
@@ -116,6 +116,15 @@ public sealed class ScopedGenesisTests
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ui.Read(other.Id));
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Read(sp, read with
                 { Arguments = JsonSerializer.SerializeToElement(new { world = hidden.Id, id }) }, default));
+            var queries = new WorldForgeFactory().Queries.ToDictionary(q => q.Contract.Definition.Name);
+            async Task<JsonElement> Invoke(string name, object input)
+            {
+                var request = discovery with { Capability = "world-forge." + name,
+                    Arguments = JsonSerializer.SerializeToElement(input) };
+                return JsonSerializer.SerializeToElement(await queries[name].ReadAsync(sp, request, default));
+            }
+            foreach (var target in new[] { other.Id, hidden.Id, Genesis.Id(), "invalid" })
+                await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Invoke("world", new { world = target }));
             await grants.RevokeAsync(second, issuer, "withdraw");
             var result = JsonSerializer.SerializeToElement(await query.ReadAsync(sp, invocation, default));
             Assert.Equal(world, Assert.Single(result.EnumerateArray()).GetProperty("id").GetString());
@@ -137,10 +146,37 @@ public sealed class ScopedGenesisTests
             Assert.Equal("reconciled", subject.Summary);
             Assert.Equal("details", subject.Details);
             Assert.Single(await ui.Images(world, subject));
+            var targetId = Genesis.Id();
+            await ui.SaveSubject(world, targetId, 0, "River", "", []);
+            await ui.Define(world, "beside", "beside", true);
+            var type = Assert.Single((await ui.Read(world)).Definitions);
+            await ui.Connect(world, Genesis.Id(), id, type.Id, false, targetId, null);
+            var question = Genesis.Id();
+            await ui.Ask(world, question, "Who built it?", [id]);
+            await ui.Decide(world, question, 1, QuestionState.Resolved, "Builders", "Evidence");
             await grants.RevokeAsync(writer, issuer, "withdraw");
             Assert.False((await ui.Read(world)).Editable);
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Save(sp, Edit(3, "denied"), default));
+            var detail = await Invoke("subject", new { world, id });
+            Assert.Equal("details", detail.GetProperty("details").GetString());
+            Assert.DoesNotContain("photo", detail.GetRawText());
+            Assert.DoesNotContain(actor.PrincipalId.ToString("N"), detail.GetRawText());
+            Assert.Equal(detail.GetProperty("classes")[0].GetString(),
+                (await Invoke("classifications", new { world }))[0].GetProperty("id").GetString());
+            Assert.Equal(type.Id, (await Invoke("relationships", new { world }))[0].GetProperty("definition").GetString());
+            Assert.True((await Invoke("relationship-types", new { world }))[0].GetProperty("symmetric").GetBoolean());
+            Assert.Equal(question, (await Invoke("questions", new { world }))[0].GetProperty("id").GetString());
+            var history = await Invoke("decisions", new { world, id = question, offset = 1 });
+            Assert.Equal("Builders", Assert.Single(history.EnumerateArray()).GetProperty("answer").GetString());
+            Assert.Equal(0, (await Invoke("subjects", new { world, search = ".*" })).GetArrayLength());
+            Assert.Equal(id, (await Invoke("subjects", new { world, search = "RECON" }))[0].GetProperty("id").GetString());
+            var rows = Enumerable.Range(0, 26).Select(n => subject with
+                { Id = Genesis.Id(), Name = $"Page {n:00}", Images = [] });
+            await db.GetCollection<Subject>("subjects").InsertManyAsync(rows);
+            Assert.Equal(25, (await Invoke("subjects", new { world, search = "Page" })).GetArrayLength());
+            Assert.Equal(1, (await Invoke("subjects", new { world, search = "Page", offset = 25 })).GetArrayLength());
             await grants.RevokeAsync(reader, issuer, "withdraw");
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Invoke("subject", new { world, id }));
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => query.ReadAsync(sp, invocation, default));
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => ui.Images(world, subject));
             await Grant(WorldRole.Reader, null);

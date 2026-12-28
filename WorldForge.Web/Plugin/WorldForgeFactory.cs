@@ -47,13 +47,19 @@ public sealed class WorldForgeFactory : IInstitutionFactory, IInstitutionQueries
             var worlds = await Invocation(services, request).ListAsync(ct);
             // Only catalogue metadata is shared. Never serialize founder identities or Genesis material.
             return worlds.Select(w => new { id = w.Id, name = w.Name, phase = w.Phase.ToString() }).ToArray();
-        })
+        }),
+        .. GenesisQueries.All
     ];
 
     static async Task<bool> CanListAsync(IServiceProvider services, CapabilityRequest request, CancellationToken ct)
     {
         if (request.Permission != "WorldForge.Read" || request.Institution != "world-forge"
             || request.Capability != "world-forge.worlds" || request.Kind != OperationKind.Query) return false;
+        return await HasReaderAsync(services, request, ct);
+    }
+
+    internal static async Task<bool> HasReaderAsync(IServiceProvider services, CapabilityRequest request, CancellationToken ct)
+    {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(2));
         return (await Invocation(services, request).Scope(timeout.Token)).Any;
@@ -64,11 +70,18 @@ public sealed class WorldForgeFactory : IInstitutionFactory, IInstitutionQueries
             services.GetRequiredService<IWorldPermissions>(), request);
 
     public Type ContractType => typeof(IWorldForge);
-    public IInstitutionTemplate Template { get; } = InstitutionTemplateBuilder.Create()
-        .WithDescriptor("World Forge", new Version(0, 1, 0), "Collaborative creation and stewardship of persistent fictional worlds.")
-        .AddCapability(Catalogue)
-        .AddResource(new ResourceDefinition("World Forge storage", "knowledge", "World identities, founding premises and provenance."))
-        .Build();
+    public IInstitutionTemplate Template { get; } = BuildTemplate();
+
+    static IInstitutionTemplate BuildTemplate()
+    {
+        var builder = InstitutionTemplateBuilder.Create()
+            .WithDescriptor("World Forge", new Version(0, 1, 0), "Collaborative creation and stewardship of persistent fictional worlds.")
+            .AddCapability(Catalogue);
+        foreach (var query in GenesisQueries.All) builder.AddCapability(query.Contract.Definition);
+        return builder
+            .AddResource(new ResourceDefinition("World Forge storage", "knowledge", "World identities, founding premises and provenance."))
+            .Build();
+    }
     public IInstitutionManifest Manifest => Template.Descriptor;
 
     public void ConfigureWebServices(IServiceCollection services, IConfiguration configuration,

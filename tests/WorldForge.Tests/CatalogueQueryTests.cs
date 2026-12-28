@@ -17,11 +17,38 @@ public class CatalogueQueryTests
     }
 
     [Fact]
+    public async Task GenesisDiscoveryRequiresCurrentReaderAndMatchingOperation()
+    {
+        var factory = new WorldForgeFactory();
+        var participant = Guid.NewGuid();
+        var scope = new ReaderScope(false, [Genesis.Id()]);
+        using var services = new ServiceCollection().AddSingleton<IWorldCatalogue>(new Catalogue())
+            .AddSingleton<IWorldPermissions>(new FixturePermissions(participant, () => scope, () => false))
+            .BuildServiceProvider();
+        Assert.Empty(((IInstitutionQueries)factory).Commands);
+        Assert.Equal(9, factory.Queries.Count);
+        foreach (var query in factory.Queries)
+        {
+            var contract = query.Contract;
+            Assert.Contains(contract.Definition, factory.Template.Capabilities);
+            var request = new CapabilityRequest(new(Guid.NewGuid(), participant, "issuer", "subject", null, Guid.NewGuid()),
+                "world-forge", "world-forge." + contract.Definition.Name, OperationKind.Query, "WorldForge.Read", null);
+            Assert.True(await contract.AuthorizeAsync(services, request, default));
+            Assert.False(await contract.AuthorizeAsync(services, request with { Capability = "world-forge.unknown" }, default));
+            Assert.False(await contract.AuthorizeAsync(services, request with { Kind = OperationKind.Command }, default));
+            var granted = scope;
+            scope = new(false, []);
+            Assert.False(await contract.AuthorizeAsync(services, request, default));
+            scope = granted;
+        }
+    }
+
+    [Fact]
     public async Task CatalogueExposesOnlyPublicMetadata()
     {
         var factory = new WorldForgeFactory();
-        var query = Assert.Single(factory.Queries);
-        Assert.Equal(Assert.Single(factory.Template.Capabilities), query.Contract.Definition);
+        var query = Assert.Single(factory.Queries, q => q.Contract.Definition.Name == "worlds");
+        Assert.Contains(query.Contract.Definition, factory.Template.Capabilities);
         Assert.Equal("WorldForge.Read", query.Contract.Permission);
         var participant = Guid.NewGuid();
         var reader = true;
