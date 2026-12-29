@@ -26,7 +26,7 @@ public sealed class ScopedGenesisTests
         }
     }
 
-    // Revision-checked edits remain a test-only adapter.
+    // These adapters exercise the existing browser save path separately from Campus updates.
     static GenesisWorkspace Workspace(IServiceProvider sp, CapabilityRequest request) =>
         new(sp.GetRequiredService<IMongoDatabase>(), WorldForgeFactory.Invocation(sp, request), TimeProvider.System);
 

@@ -86,13 +86,14 @@ identities or internal request data are exposed by these queries.
 
 Use `campus_execute` with institution `world-forge`, the full capability
 name below and a `command` object. Supply a fresh hyphenated UUID string as
-`operationId` for each intended creation. The gateway assigns a separate
+`operationId` for each intended command. The gateway assigns a separate
 correlation to each call. Never send credentials or actor fields in the object.
 
 | Capability | Required fields besides operationId | Optional | Effective grants |
 | --- | --- | --- | --- |
 | `world-forge.found-world` | name, premise | None | Institution-wide Reader and Creator |
 | `world-forge.create-subject` | world, name | summary | Reader and Contributor on the same Genesis world |
+| `world-forge.update-subject` | world, id, expectedRevision | At least one of name, summary, details | Same grants and original principal and participant |
 
 Names have 1–120 characters. A premise has 1–4000 characters. Use a
 single-line subject name and at most 250 characters across three summary
@@ -118,4 +119,49 @@ IDs return `InvalidOperationId` and domain validation returns `InvalidInput`.
 Permission checks apply to retries. A receipt confirms creation, not the
 current revision. Use `world-forge.subject` to read current state. A retry
 never replaces or restores a subject. Existing browser edits still compare
-revisions. No edit, delete or lifecycle command is exposed.
+revisions. No deletion or lifecycle command is exposed.
+
+### Updating a subject
+
+Use the canonical world and subject IDs from the queries above. Read
+`world-forge.subject` first. Only the original principal and participant
+can edit through Campus. Older records missing either credit are ineligible.
+Each invocation, including a retry, requires active participation, both
+grants and a Genesis world.
+
+Pass the current positive 32-bit revision as `expectedRevision`. Omitted
+fields are preserved. Nulls, unknown fields and empty patches are invalid.
+The creation limits apply to name and summary. Details accept up to 50,000
+characters of Markdown without trimming. Empty summary or details clear
+that field. Name cannot be blank. No other subject content is editable.
+
+The receipt adds integer `revision` to the creation receipt fields. A change
+advances the revision once. A normalized no-op records an immutable receipt
+at the existing revision without changing the last editor or timestamp.
+On `RevisionConflict`, reread, reconcile and submit with a fresh UUID.
+Missing, deleted and foreign subjects return `Unavailable` for new edits.
+Insufficient credit or grants deny access.
+
+After a timeout retry exactly the same command, including the original
+revision. The operation key covers both actor IDs, capability, world and
+UUID. The fingerprint covers subject ID, expected revision and each raw
+patch value, distinguishing omission from clearing. Reuse with different
+input under that key returns `OperationConflict`. An authorized identical
+retry returns its original receipt even after later edits or deletion.
+A replay never restores a subject.
+
+### Update storage and rollout
+
+Use a transaction-capable MongoDB replica set. Standalone deployments
+return `TransactionsRequired` for edits. There is no nontransactional
+fallback. Provision the unsharded `operationReceipts` collection before
+rollout if the server or service account cannot create it in a transaction.
+The default unique `_id` index enforces operation uniqueness. Grant read
+and insert access to receipts. Keep them indefinitely without TTL and
+back them up with subjects. No subject backfill is required.
+
+The transaction uses snapshot reads and majority commit. Each receipt
+records the actor, UTC time, target, original and resulting revisions,
+changed field names and request fingerprint. It does not store the draft.
+Publish the updated plugin and institution manifest together. Verify
+discovery and a read/edit/read cycle on disposable data before rollout.
