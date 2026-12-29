@@ -165,3 +165,101 @@ records the actor, UTC time, target, original and resulting revisions,
 changed field names and request fingerprint. It does not store the draft.
 Publish the updated plugin and institution manifest together. Verify
 discovery and a read/edit/read cycle on disposable data before rollout.
+
+## World calendars
+
+Choose **Calendars** in a Genesis workspace. Select a calendar or choose **New calendar**.
+Enter ordered weekday names on separate lines. Each month line contains a name, a vertical bar
+and its day count. For a season use `Name | 2/1 | 3/4` with month/day endpoints.
+Endpoints are inclusive. A season ending earlier in the year wraps across the year boundary.
+Use **All events** to find a series outside the current month. Selecting an occurrence
+opens the series. Editing changes the entire series.
+
+Month, day and weekday numbers start at one. The epoch names the beginning of the specified
+first year. Its first day falls on the specified weekday. Earlier years are allowed.
+Years are signed 32-bit integers. With **Skip year zero**, year −1 immediately precedes 1.
+The sum of month lengths determines the year length. Weeks continue through all boundaries.
+There are 1–128 weekdays, 1–512 months of 1–4096 days each and up to 512 seasons.
+No intercalation, leap rules, astronomy or mapping to real-world time is implied.
+
+A one-time event occupies its start day through its optional inclusive end. Recurring
+events occur on individual matching days inside those bounds, indefinitely if there
+is no end. Monthly rules skip short months. Annual rules must identify an existing
+month and day. Weekly rules use the continuous weekday cycle. Only the series is stored.
+Events may reference up to 100 distinct live subjects in the same world. Remove those
+references before deleting a subject.
+
+### Storage and integrity
+
+The scoped MongoDB collections are `calendars` and `calendarEvents`. Writes require a replica
+set and share the subject operation receipt collection and snapshot/majority transaction helper.
+Every changed event increments its calendar's internal EventVersion in the transaction.
+This serializes first-event creation with concurrent structural edits without changing
+the calendar author's visible revision. Once populated, a calendar retains its weekday
+and month lists (including names), epoch year, year-zero policy and first weekday.
+Changing them returns MigrationRequired. Name, description, epoch label and seasons remain editable.
+There is no migration or series deletion command in this version.
+
+Event transactions also maintain CalendarLinks on subjects. Subject replacement compares
+that count and deletion requires zero or missing, closing races with event creation.
+Deploy all writers together so older whole-document replacements cannot discard counts.
+The browser loads the world's series in memory. Campus range queries expand on demand,
+ordered by event ID and then by date. Large calendars may need more selective reads
+and an occurrence index in a future release.
+
+## Campus calendar capabilities
+
+All names have the `world-forge.` prefix. Every call requires active participation and
+Reader on the Genesis world. Writes also require Contributor. Only the original principal
+and participant together may update their calendar or event. A contributor can add an
+event to a calendar created by another contributor. Detail results include createdByCaller.
+
+| Query | Parameters | Result |
+| --- | --- | --- |
+| calendars | world, optional offset | id, name, revision, daysPerYear |
+| calendar | world, id | Calendar summary plus description, definition and createdByCaller |
+| calendar-events | world, calendar, optional from and to, optional offset | id, name, revision, occurrence |
+| calendar-event | world, id | id, calendar, name, summary, details, rule, revision and createdByCaller |
+
+Lists take a zero-based offset and return up to 25 rows. Without bounds, calendar-events
+returns one row per series with empty occurrence. Supply both bounds as JSON strings
+such as `{"year":2,"month":1,"date":3}` for dated rows. The inclusive range must contain
+1–4096 days. Each occurrence is a date JSON string.
+
+| Command | Required fields |
+| --- | --- |
+| create-calendar | operationId, world, name, description, definition |
+| update-calendar | Same as create-calendar plus id and expectedRevision |
+| create-calendar-event | operationId, world, calendar, name, summary, details, rule |
+| update-calendar-event | Same as create-calendar-event plus id and expectedRevision |
+
+Use canonical IDs, a nonempty hyphenated UUID operationId, and a positive integer
+expectedRevision for full replacement. The calendar of an event is immutable.
+All other fields are strings. Empty description, summary and Markdown details are valid.
+Use a single line up to 120 characters for names, up to 250 characters over three lines
+for summaries and up to 50,000 characters for details or description.
+
+The Campus primitive contracts carry structured fields as JSON strings. Serialize each
+of the following example objects once into the corresponding string parameter.
+
+**definition**
+
+```json
+{"weekdays":["Ash","Birch","Elm"],"months":[{"name":"Rain","days":8},{"name":"Mist","days":5}],"epoch":"Founding","firstYear":1,"firstWeekday":2,"skipYearZero":false,"seasons":[{"name":"Flood","fromMonth":1,"fromDay":6,"toMonth":2,"toDay":2}]}
+```
+
+**rule**
+
+```json
+{"start":{"year":1,"month":1,"date":1},"end":null,"frequency":"monthly","weekday":null,"month":null,"date":7,"subjects":[]}
+```
+
+Use empty arrays for absent seasons and subject links. skipYearZero defaults to false.
+Include all rule keys. Set unused selectors to null. Use no selectors for once,
+weekday for weekly, date for monthly and both month and date for annual.
+
+Successful commands return operationId, world, id, principal, participant and revision.
+Retry unchanged input with the same UUID to recover the committed receipt.
+Different input under that key returns OperationConflict. No-op updates keep the revision.
+After RevisionConflict read the detail again, reconcile and use a fresh UUID.
+TransactionsRequired means the database cannot provide the required atomicity.

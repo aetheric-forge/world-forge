@@ -47,12 +47,12 @@ public partial class GenesisTests
             return await command.ExecuteAsync(sp, request, default);
         }
 
-        public async Task<JsonElement> Read(string id)
+        public async Task<JsonElement> Read(string id, string name = "subject", object? input = null)
         {
             using var sp = Services(Actor);
-            var query = factory.Queries.Single(c => c.Contract.Definition.Name == "subject");
-            var request = new CapabilityRequest(Actor, "world-forge", "world-forge.subject", OperationKind.Query,
-                query.Contract.Permission, JsonSerializer.SerializeToElement(new { world = WorldId, id }));
+            var query = factory.Queries.Single(c => c.Contract.Definition.Name == name);
+            var request = new CapabilityRequest(Actor, "world-forge", "world-forge." + name, OperationKind.Query,
+                query.Contract.Permission, JsonSerializer.SerializeToElement(input ?? new { world = WorldId, id }));
             return JsonSerializer.SerializeToElement(await query.ReadAsync(sp, request, default));
         }
 

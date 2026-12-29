@@ -22,6 +22,8 @@ Campus enables the module using WorldForge__Enabled=true when scoped MongoDB con
 
 ## Campus operations
 
+See [Genesis calendar capabilities](GENESIS.md#campus-calendar-capabilities) for the four calendar queries, four commands, date ranges, recurrence rules and retry examples.
+
 The factory publishes [read-only Genesis queries](GENESIS.md#campus-queries) alongside the `world-forge.worlds` query through its institution template and query contract. It requires active World Forge participation and a current Reader grant. An institution grant lists all worlds. Otherwise the query lists only the union of readable worlds. Results contain only world ID, name and lifecycle phase.
 
 The same factory registers [founding, subject creation and author-only subject editing](GENESIS.md#campus-commands). Subject updates require a transaction-capable MongoDB replica set and retain durable operation receipts. A caller needs the corresponding write assignment in addition to Reader.

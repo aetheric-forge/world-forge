@@ -45,3 +45,7 @@
 .wf-details th,.wf-details td{padding:.55rem .8rem;border:1px solid var(--wf-rule);min-width:5rem;overflow-wrap:normal}
 .wf-details th{background:var(--wf-ground);color:var(--wf-silver)}
 .wf-details tbody tr:nth-child(even){background:rgba(255,255,255,.04)}
+.wf-calendar{display:grid;overflow:auto;gap:1px;margin-block:1rem}
+.wf-calendar>*{padding:.55rem;overflow-wrap:anywhere}
+.wf-calendar>div{min-height:5rem;border:1px solid var(--wf-rule);border-radius:.3rem}
+.wf-calendar button{display:block;white-space:normal;text-align:left}

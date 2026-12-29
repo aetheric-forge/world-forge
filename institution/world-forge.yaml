@@ -44,6 +44,30 @@ capabilities:
   - id: decisions
     name: Decisions
     description: Read decision history for a question ID, oldest first.
+  - id: create-calendar
+    name: Create Calendar
+    description: Create Calendar.
+  - id: update-calendar
+    name: Update Calendar
+    description: Update Calendar.
+  - id: calendars
+    name: Calendars
+    description: Calendars.
+  - id: calendar
+    name: Calendar
+    description: Calendar.
+  - id: create-calendar-event
+    name: Create Calendar Event
+    description: Create Calendar Event.
+  - id: update-calendar-event
+    name: Update Calendar Event
+    description: Update Calendar Event.
+  - id: calendar-events
+    name: Calendar Events
+    description: Calendar Events.
+  - id: calendar-event
+    name: Calendar Event
+    description: Calendar Event.
 resources:
   - id: knowledge
     name: World Forge storage

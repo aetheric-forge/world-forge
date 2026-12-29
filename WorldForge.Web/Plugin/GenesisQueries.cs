@@ -1,3 +1,4 @@
+using WorldForge.Web.Persistence;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AethericForge.Runtime.Institutions.Abstractions.Primitives;
@@ -19,6 +20,75 @@ internal static class GenesisQueries
 
     internal static readonly InstitutionQuery[] All =
     [
+        Query("calendars", "Calendars.", [WorldId, Offset],
+            new("Calendars", [Id, Text("name"), Revision, new("daysPerYear", FieldType.Integer)], Many: true),
+            async (db, w, args, _, ct) => (await db.GetCollection<WorldCalendar>("calendars")
+                .Find(x => x.WorldId == w.Id).SortBy(x => x.Id).Skip(Start(args)).Limit(PageSize).ToListAsync(ct))
+                .Select(c => new { id = c.Id, name = c.Name, revision = c.Revision, daysPerYear = c.Definition.YearLength() }).ToArray()),
+
+        Query("calendar", "Calendar.", [WorldId, Id],
+            new("Calendar", [Id, Text("name"), Revision, Text("description"), Text("definition"),
+                new("daysPerYear", FieldType.Integer), new("createdByCaller", FieldType.Boolean)]),
+            async (db, w, args, actor, ct) =>
+            {
+                var key = args.GetProperty("id").GetString();
+                var c = await db.GetCollection<WorldCalendar>("calendars").Find(x => x.WorldId == w.Id && x.Id == key)
+                    .FirstOrDefaultAsync(ct);
+                if (c == null) return new ApplicationFailure("Unavailable");
+                return new { id = c.Id, name = c.Name, revision = c.Revision, description = c.Description,
+                    definition = JsonSerializer.Serialize(c.Definition, GenesisWorkspace.CalendarJson),
+                    daysPerYear = c.Definition.YearLength(), createdByCaller = Author(c, actor) };
+            }),
+
+        Query("calendar-events", "Calendar Events.", [WorldId, Text("calendar"), new("from", FieldType.String, false),
+            new("to", FieldType.String, false), Offset],
+            new("CalendarEvents", [Id, Text("name"), Revision, Text("occurrence")], Many: true),
+            async (db, w, args, caller, ct) =>
+            {
+                var key = args.GetProperty("calendar").GetString();
+                var rows = await db.GetCollection<CalendarEvent>("calendarEvents").Find(x => x.WorldId == w.Id && x.Calendar == key)
+                    .SortBy(x => x.Id).ToListAsync(ct);
+                var parent = await db.GetCollection<WorldCalendar>("calendars")
+                    .Find(x => x.WorldId == w.Id && x.Id == key).FirstOrDefaultAsync(ct);
+                if (parent == null) return new ApplicationFailure("Unavailable");
+                Day[]? dates = null;
+                if (args.TryGetProperty("from", out _) || args.TryGetProperty("to", out _))
+                {
+                    Day Parse(string name) => args.TryGetProperty(name, out var field) && field.ValueKind == JsonValueKind.String
+                        ? JsonSerializer.Deserialize<Day>(field.GetString()!, GenesisWorkspace.CalendarJson) ?? throw new JsonException()
+                        : throw new JsonException();
+                    try { dates = parent.Definition.Range(Parse("from"), Parse("to")).ToArray(); }
+                    catch (Exception ex) when (ex is ArgumentException or JsonException) { return new ApplicationFailure("InvalidRange"); }
+                }
+                IEnumerable<object> Expand()
+                {
+                    foreach (var e in rows)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        if (dates == null) yield return new { id = e.Id, name = e.Name, revision = e.Revision, occurrence = "" };
+                        else foreach (var day in dates)
+                            if (e.Rule.Applies(parent.Definition, day))
+                                yield return new { id = e.Id, name = e.Name, revision = e.Revision,
+                                    occurrence = JsonSerializer.Serialize(day, GenesisWorkspace.CalendarJson) };
+                    }
+                }
+                return Expand().Skip(Start(args)).Take(PageSize).ToArray();
+            }),
+
+        Query("calendar-event", "Calendar Event.", [WorldId, Id],
+            new("CalendarEvent", [Id, Text("name"), Revision, Text("calendar"), Text("summary"), Text("details"),
+                Text("rule"), new("createdByCaller", FieldType.Boolean)]),
+            async (db, w, args, actor, ct) =>
+            {
+                var key = args.GetProperty("id").GetString();
+                var e = await db.GetCollection<CalendarEvent>("calendarEvents")
+                    .Find(x => x.WorldId == w.Id && x.Id == key).FirstOrDefaultAsync(ct);
+                if (e == null) return new ApplicationFailure("Unavailable");
+                return new { id = e.Id, name = e.Name, revision = e.Revision, calendar = e.Calendar,
+                    summary = e.Summary, details = e.Details, rule = JsonSerializer.Serialize(e.Rule, GenesisWorkspace.CalendarJson),
+                    createdByCaller = Author(e, actor) };
+            }),
+
         Query("world", "Read a Genesis world and its founding premise.", [WorldId],
             new("GenesisWorld", [Id, Text("name"), Text("premise")]),
             (db, w, args, _, ct) => Task.FromResult<object>(new { id = w.Id, name = w.Name, premise = w.Premise })),
@@ -105,6 +175,9 @@ internal static class GenesisQueries
             })
     ];
 
+    static bool Author(Entry row, QueryActor actor) => row.Created.Principal == actor.PrincipalId.ToString("N") &&
+        row.Created.Participant == actor.ParticipantId.ToString("N");
+
     static int Start(JsonElement args) => args.TryGetProperty("offset", out var value) ? value.GetInt32() : 0;
 
     static InstitutionQuery Query(string name, string description, ContractField[] input, ResultContract output,
@@ -112,13 +185,17 @@ internal static class GenesisQueries
     {
         async Task<World?> Target(IServiceProvider sp, CapabilityRequest request, CancellationToken ct)
         {
-            var id = request.Arguments!.Value.GetProperty("world").GetString()!;
+            if (request.Permission != "WorldForge.Read" || request.Institution != "world-forge" ||
+                request.Capability != "world-forge." + name || request.Kind != OperationKind.Query ||
+                request.Arguments is not { ValueKind: JsonValueKind.Object } arguments ||
+                !arguments.TryGetProperty("world", out var field) || field.ValueKind != JsonValueKind.String) return null;
+            var id = field.GetString()!;
             var world = await WorldForgeFactory.Invocation(sp, request).FindAsync(id, ct);
             return world?.Phase == WorldPhase.Genesis && world.Id == id ? world : null;
         }
 
         return new(new("world-forge", new(name, description), OperationKind.Query, input, output,
-            "WorldForge.Read", "World", output.Many
+            "WorldForge.Read", "World", name == "calendar-events" ? "Genesis Reader. Optional paired from and to JSON strings {year,month,date}, inclusive up to 4096 days. Offset pages of 25 occurrences, or series without dates." : output.Many
                 ? "Genesis Reader. Up to 25 rows per page, optional zero-based offset."
                 : "Genesis Reader on the requested world.",
             async (sp, request, ct) =>

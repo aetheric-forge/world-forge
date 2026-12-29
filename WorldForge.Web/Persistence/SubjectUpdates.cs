@@ -129,6 +129,13 @@ public sealed partial class GenesisWorkspace
             return Replay(receipt);
         }
 
+        return await CommitOperation(key, Apply, Replay, ct);
+    }
+
+    async Task<object> CommitOperation(string key, Func<IClientSessionHandle, CancellationToken, Task<object>> Apply,
+        Func<OperationReceipt, object> Replay, CancellationToken ct)
+    {
+        var receipts = db.GetCollection<OperationReceipt>("operationReceipts");
         using var session = await db.Client.StartSessionAsync(cancellationToken: ct);
         try
         {
