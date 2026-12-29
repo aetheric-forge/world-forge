@@ -8,17 +8,19 @@
 {
     <fieldset disabled="@busy">
     <nav class="wf-actions" aria-label="Explore this world">
+        <button class="wf-link" aria-pressed="@showCalendars" @onclick="() => showCalendars = !showCalendars">Calendars</button>
         <button class="wf-link" @onclick="() => Browse(false)">Subjects · @data.Subjects.Count</button>
         <button class="wf-link" @onclick="() => Browse(true)">Creative questions · @data.Questions.Count</button>
-        @if (data.Editable)
+        @if (data.Editable && !showCalendars)
         {
             <button class="wf-button" @onclick="() => Edit(null)">New subject</button>
             <button class="wf-button" @onclick="Ask">Ask a question</button>
         }
-        else { <a href="/campus/identity">Participation and identity →</a> }
+        else if (!data.Editable) { <a href="/campus/identity">Participation and identity →</a> }
     </nav>
 
-    @if (selected is { } subject)
+    @if (showCalendars) { <CalendarPanel @key="WorldId" World="@WorldId" Subjects="@data.Subjects" /> }
+    else if (selected is { } subject)
     {
         <div class="wf-actions">
             <h2>@subject.Name</h2>
@@ -295,6 +297,7 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
     [Parameter] public string WorldId { get; set; } = "";
     static readonly QuestionState[] States = Enum.GetValues<QuestionState>();
     Atlas? atlas;
+    bool showCalendars;
     Subject? selected, editing;
     Connection? changing;
     Definition? renaming;
@@ -384,7 +387,7 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
         panel = ""; error = null; operation = Genesis.Id();
         photos.Clear(); editing = null; editingQuestion = null; decision = null;
     }
-    void Browse(bool showQuestions) { Close(); selected = null; questions = showQuestions; view = QuestionState.Open; }
+    void Browse(bool showQuestions) { showCalendars = false; Close(); selected = null; questions = showQuestions; view = QuestionState.Open; }
     Task Select(Subject s) => Run(async () =>
     {
         var images = await Store.Images(WorldId, s);

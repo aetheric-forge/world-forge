@@ -1,0 +1,254 @@
+@using WorldForge.Web.Persistence
+@using AethericForge.Runtime.Institutions.Abstractions.Primitives
+@inject GenesisWorkspace Store
+
+<fieldset disabled="@busy">
+@if (error != null) { <p role="alert">@error</p> }
+@if (mode == "")
+{
+    <div class="wf-actions">
+        @if (calendars.Count > 0)
+        {
+            <label>Calendar
+                <select value="@current?.Id" @onchange="e => Select(e.Value?.ToString())">
+                    @foreach (var c in calendars) { <option value="@c.Id">@c.Name · @c.Id[..6]</option> }
+                </select>
+            </label>
+        }
+        else { <p>No calendars yet.</p> }
+        @if (actor != null)
+        {
+            <button class="wf-button" @onclick="() => EditCalendar(null)">New calendar</button>
+            @if (current != null)
+            {
+                @if (GenesisWorkspace.Owns(actor, current))
+                { <button class="wf-link" @onclick="() => EditCalendar(current)">Edit calendar</button> }
+                <button class="wf-button" @onclick="() => EditEvent(null)">New event</button>
+            }
+        }
+        <button class="wf-link" @onclick="Reload">Refresh</button>
+    </div>
+    @if (current is { Definition: var def } cal)
+    {
+        <p>@cal.Description</p>
+        <p>@def.Epoch · @def.YearLength() days per year</p>
+        @foreach (var s in def.Seasons)
+        { <span>@s.Name (@s.FromMonth/@s.FromDay – @s.ToMonth/@s.ToDay) </span> }
+        <div class="wf-actions">
+            <button class="wf-link" @onclick="() => Move(-def.Months.Length)">Previous year</button>
+            <button class="wf-link" @onclick="() => Move(-1)">Previous month</button>
+            <h3>@def.Months[page.Month - 1].Name · @(page.Year)</h3>
+            <button class="wf-link" @onclick="() => Move(1)">Next month</button>
+            <button class="wf-link" @onclick="() => Move(def.Months.Length)">Next year</button>
+        </div>
+        <div class="wf-calendar" style="grid-template-columns:repeat(@def.Weekdays.Length,minmax(7rem,1fr))">
+            @foreach (var label in def.Weekdays) { <strong>@label</strong> }
+            @for (int i = 1; i < def.Weekday(page); i++) { <span></span> }
+            @for (int i = 1; i <= def.Months[page.Month - 1].Days; i++)
+            {
+                var day = page with { Date = i };
+                <div>@i
+                    @foreach (var item in series.Where(e => e.Rule.Applies(def, day)))
+                    { <button class="wf-link" @onclick="() => selected = item">@item.Name</button> }
+                </div>
+            }
+        </div>
+        <details><summary>All events · @series.Count</summary>
+            @foreach (var item in series)
+            { <button class="wf-link" @onclick="() => selected = item">@item.Name</button> }
+        </details>
+        @if (selected is { } entry)
+        {
+            <h3>@entry.Name</h3>
+            <p>@Format(entry.Rule.Start) @(entry.Rule.End == null ? "" : "– " + Format(entry.Rule.End)) · @Describe(entry.Rule, def)</p>
+            <p>@entry.Summary</p>
+            <article class="wf-details">@((MarkupString)SubjectMarkdown.Render(entry.Details, World))</article>
+            <p>@string.Join(", ", Subjects.Where(x => entry.Rule.Subjects.Contains(x.Id)).Select(x => x.Name))</p>
+            @if (GenesisWorkspace.Owns(actor, entry))
+            { <button class="wf-link" @onclick="() => EditEvent(entry)">Edit event</button> }
+        }
+    }
+}
+else
+{
+    <h3>@(target == null ? "New" : "Edit") @(mode == "calendar" ? "calendar" : "event")</h3>
+    <label>Name <input @bind="title" maxlength="120" /></label>
+    @if (mode == "calendar")
+    {
+        <label>Description <textarea @bind="description"></textarea></label>
+        <label>Epoch name <input @bind="epoch" /></label>
+        <div class="wf-actions">
+            <label>Epoch year <input type="number" @bind="year" /></label>
+            <label>First weekday number (from 1) <input type="number" @bind="initial" /></label>
+        </div>
+        <label><input type="checkbox" @bind="skipZero" /> Skip year zero</label>
+        <label>Weekdays in order, one per line <textarea @bind="week"></textarea></label>
+        <label>Months in order, one name | days per line <textarea rows="6" @bind="months"></textarea></label>
+        <label>Optional seasons, one name | start month/day | end month/day per line <textarea @bind="seasons"></textarea></label>
+    }
+    else
+    {
+        <label>Summary <textarea @bind="description"></textarea></label>
+        <label>Markdown details <textarea rows="6" @bind="details"></textarea></label>
+        <div class="wf-actions">
+            <label>Start year/month/day <input @bind="start" /></label>
+            <label>Optional inclusive end <input @bind="end" /></label>
+            <label>Frequency <select @bind="frequency">
+                @foreach (var option in new[] { "once", "weekly", "monthly", "annual" }) { <option>@option</option> }
+            </select></label>
+            @if (frequency == "weekly")
+            {
+                <label>Weekday <select @bind="weekday">
+                    @for (int i = 0; i < current!.Definition.Weekdays.Length; i++)
+                    { <option value="@(i+1)">@current.Definition.Weekdays[i]</option> }
+                </select></label>
+            }
+            @if (frequency == "annual") { <label>Month number <input type="number" @bind="month" /></label> }
+            @if (frequency is "annual" or "monthly") { <label>Day number <input type="number" @bind="date" /></label> }
+        </div>
+        <label>Related subjects <select multiple @bind="links">
+            @foreach (var s in Subjects) { <option value="@s.Id">@s.Name · @s.Id[..6]</option> }
+        </select></label>
+    }
+    <div class="wf-actions">
+        <button class="wf-button" @onclick="Save">Save</button>
+        <button class="wf-link" @onclick='() => { mode = ""; error = null; }'>Cancel</button>
+    </div>
+}
+</fieldset>
+
+@code {
+    [Parameter] public string World { get; set; } = "";
+    [Parameter] public List<Subject> Subjects { get; set; } = [];
+    List<WorldCalendar> calendars = [];
+    List<CalendarEvent> events = [], series = [];
+    WorldCalendar? current;
+    CalendarEvent? selected;
+    Credit? actor;
+    Day page = new(0, 1, 1);
+    string? target, error;
+    Guid operation;
+    bool busy, skipZero;
+    int revision, year, initial, weekday, month, date;
+    string mode = "", title = "", description = "", epoch = "", week = "", months = "", seasons = "";
+    string details = "", start = "", end = "", frequency = "";
+    string[] links = [];
+
+    protected override Task OnInitializedAsync() => Reload();
+    async Task Reload()
+    {
+        (actor, calendars, events) = await Store.CalendarView(World);
+        Select(current?.Id);
+    }
+    void Select(string? id)
+    {
+        current = calendars.Find(c => c.Id == id) ?? calendars.FirstOrDefault();
+        series = events.FindAll(e => e.Calendar == current?.Id);
+        selected = null;
+        error = null;
+        page = new(current?.Definition.FirstYear ?? 0, 1, 1);
+    }
+    void Move(int count)
+    {
+        try { page = current!.Definition.Move(page, count); error = null; }
+        catch (OverflowException) { error = "Year outside supported range."; }
+    }
+    static string Format(Day? d) => d == null ? "" : $"{d.Year}/{d.Month}/{d.Date}";
+    static string Describe(EventRule r, CalendarDefinition c) => r.Frequency switch
+    {
+        "weekly" => $"Weekly on {c.Weekdays[r.Weekday!.Value - 1]}",
+        "monthly" => $"Monthly on day {r.Date}",
+        "annual" => $"Annual on {r.Month}/{r.Date}",
+        _ => "Once"
+    };
+    void EditCalendar(WorldCalendar? c)
+    {
+        mode = "calendar";
+        operation = Guid.NewGuid();
+        target = c?.Id;
+        revision = c?.Revision ?? 0;
+        title = c?.Name ?? "";
+        description = c?.Description ?? "";
+        var d = c?.Definition;
+        epoch = d?.Epoch ?? "";
+        year = d?.FirstYear ?? 1;
+        skipZero = d?.SkipYearZero ?? false;
+        initial = d?.FirstWeekday ?? 1;
+        week = string.Join("\n", d?.Weekdays ?? []);
+        months = string.Join("\n", (d?.Months ?? []).Select(m => $"{m.Name} | {m.Days}"));
+        seasons = string.Join("\n", (d?.Seasons ?? []).Select(s => $"{s.Name} | {s.FromMonth}/{s.FromDay} | {s.ToMonth}/{s.ToDay}"));
+    }
+    void EditEvent(CalendarEvent? e)
+    {
+        mode = "calendar-event";
+        operation = Guid.NewGuid();
+        target = e?.Id;
+        revision = e?.Revision ?? 0;
+        title = e?.Name ?? "";
+        description = e?.Summary ?? "";
+        details = e?.Details ?? "";
+        var r = e?.Rule;
+        start = Format(r?.Start ?? page);
+        end = Format(r?.End);
+        frequency = r?.Frequency ?? "once";
+        weekday = r?.Weekday ?? 1;
+        month = r?.Month ?? page.Month;
+        date = r?.Date ?? 1;
+        links = r?.Subjects ?? [];
+    }
+    static string[] Lines(string value) => value.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+    static int[] Numbers(string value, int count)
+    {
+        var parts = value.Split('/');
+        if (parts.Length != count) throw new FormatException();
+        return parts.Select(int.Parse).ToArray();
+    }
+    static Day Parse(string value)
+    {
+        var n = Numbers(value, 3);
+        return new(n[0], n[1], n[2]);
+    }
+    CalendarDefinition Definition()
+    {
+        var ordered = Lines(months).Select(line => {
+            var at = line.LastIndexOf('|');
+            if (at < 0) throw new FormatException();
+            return new Month(line[..at].Trim(), int.Parse(line[(at+1)..]));
+        }).ToArray();
+        var spans = Lines(seasons).Select(line => {
+            var parts = line.Split('|');
+            if (parts.Length < 3) throw new FormatException();
+            var a = Numbers(parts[^2], 2);
+            var b = Numbers(parts[^1], 2);
+            return new Season(string.Join("|", parts[..^2]).Trim(), a[0], a[1], b[0], b[1]);
+        }).ToArray();
+        return new(Lines(week), ordered, epoch, year, initial, spans, skipZero);
+    }
+    async Task Save()
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            bool calendar = mode == "calendar";
+            var command = "world-forge." + (target == null ? "create-" : "update-") + mode;
+            var result = await Store.SaveCalendar(World, command, operation, target, revision, title, description,
+                calendar ? Definition() : null, calendar ? null : current!.Id, calendar ? "" : details,
+                calendar ? null : new EventRule(Parse(start), end == "" ? null : Parse(end), frequency,
+                    frequency == "weekly" ? weekday : null, frequency == "annual" ? month : null,
+                    frequency is "annual" or "monthly" ? date : null, links), default);
+            if (result is ApplicationFailure failure) { error = failure.Code + ". Cancel and refresh before retrying."; return; }
+            var id = ((GenesisWorkspace.CalendarReceipt)result).id;
+            var previous = page;
+            await Reload();
+            if (calendar) Select(id);
+            else { selected = series.Find(e => e.Id == id); page = previous; }
+            mode = "";
+        }
+        catch (ArgumentException ex) { error = ex.Message; }
+        catch (Exception ex) when (ex is FormatException or OverflowException) { error = "Check numbers and separators."; }
+        catch (UnauthorizedAccessException) { error = "Access changed. Refresh the workspace."; }
+        catch (MongoDB.Driver.MongoException) { error = "Save unconfirmed. Retry unchanged."; }
+        finally { busy = false; }
+    }
+}

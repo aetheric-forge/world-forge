@@ -10,6 +10,8 @@ public record Subject(string Id, string WorldId, Credit Created, string Request,
 {
     public string Details { get => field ?? ""; init; }
     public SubjectImage[] Images { get => field ?? []; init; }
+    [MongoDB.Bson.Serialization.Attributes.BsonIgnoreIfNull]
+    public int? CalendarLinks { get; init; }
     public Credit? Deleted { get; init; }
 }
 public record SubjectImage(string Name, byte[] Bytes)

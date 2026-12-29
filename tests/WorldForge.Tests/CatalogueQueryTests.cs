@@ -41,7 +41,12 @@ public class CatalogueQueryTests
                 Assert.Equal(FieldType.Integer, contract.Output.Fields.Last().Type);
             }
             var founding = contract.Definition.Name == "found-world";
-            Assert.Equal(edit ? new[] { "operationId", "world", "id", "expectedRevision" } : founding ? new[] { "operationId", "name", "premise" } : new[] { "operationId", "world", "name" },
+            if (contract.Definition.Name.Contains("calendar"))
+            {
+                Assert.Contains(contract.Input, f => f.Required && f.Name == (contract.Definition.Name.EndsWith("-event") ? "rule" : "definition"));
+                Assert.Equal("WorldForge.Contribute", contract.Permission);
+            }
+            else Assert.Equal(edit ? new[] { "operationId", "world", "id", "expectedRevision" } : founding ? new[] { "operationId", "name", "premise" } : new[] { "operationId", "world", "name" },
                 contract.Input.Where(f => f.Required).Select(f => f.Name));
             var request = new CapabilityRequest(actor, "world-forge", "world-forge." + contract.Definition.Name,
                 OperationKind.Command, contract.Permission, null);
@@ -61,8 +66,8 @@ public class CatalogueQueryTests
         using var services = new ServiceCollection().AddSingleton<IWorldCatalogue>(new Catalogue())
             .AddSingleton<IWorldPermissions>(new FixturePermissions(participant, () => scope, () => false))
             .BuildServiceProvider();
-        Assert.Equal(3, factory.Commands.Count);
-        Assert.Equal(9, factory.Queries.Count);
+        Assert.Equal(7, factory.Commands.Count);
+        Assert.Equal(13, factory.Queries.Count);
         foreach (var query in factory.Queries)
         {
             var contract = query.Contract;

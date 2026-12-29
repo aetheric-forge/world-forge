@@ -70,12 +70,14 @@ public sealed partial class GenesisWorkspace([FromKeyedServices("WorldForge")] I
     public async Task DeleteSubject(string world, string id, int revision)
     {
         var actor = await Write(world);
+        if (await events.Find(x => x.WorldId == world && x.Rule.Subjects.Contains(id)).AnyAsync())
+            throw new ArgumentException("Remove calendar event references before deleting this subject.");
         if (await links.Find(x => x.WorldId == world && (x.From == id || x.To == id)).AnyAsync()
             || await questions.Find(x => x.WorldId == world && x.Deleted == null && x.Subjects.Contains(id)).AnyAsync())
             throw new ArgumentException("This subject is used in a connection or question and cannot be deleted.");
 
         var result = await subjects.UpdateOneAsync(x => x.WorldId == world && x.Id == id
-            && x.Revision == revision && x.Deleted == null,
+            && x.Revision == revision && x.Deleted == null && (x.CalendarLinks == null || x.CalendarLinks == 0),
             Builders<Subject>.Update.Set(x => x.Deleted, actor).Inc(x => x.Revision, 1));
         if (result.MatchedCount != 1) throw new ArgumentException("Subject changed or unavailable. Refresh.");
     }
@@ -104,8 +106,9 @@ public sealed partial class GenesisWorkspace([FromKeyedServices("WorldForge")] I
     static async Task Replace<T>(IMongoCollection<T> collection, T item, int revision) where T : Entry
     {
         var filter = Builders<T>.Filter;
-        var result = await collection.ReplaceOneAsync(filter.Eq(x => x.WorldId, item.WorldId)
-            & filter.Eq(x => x.Id, item.Id) & filter.Eq("Revision", revision), item);
+        var match = filter.Eq(x => x.WorldId, item.WorldId) & filter.Eq(x => x.Id, item.Id) & filter.Eq("Revision", revision);
+        if (item is Subject subject) match &= filter.Eq<int?>("CalendarLinks", subject.CalendarLinks);
+        var result = await collection.ReplaceOneAsync(match, item);
         if (result.MatchedCount != 1 && item is Subject) throw new SubjectConflictException();
         if (result.MatchedCount != 1) throw new ArgumentException("Another contributor made a change. Copy your draft and refresh.");
     }

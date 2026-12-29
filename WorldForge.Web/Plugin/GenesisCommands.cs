@@ -15,6 +15,10 @@ internal static class GenesisCommands
 
     internal static readonly InstitutionCommand[] All =
     [
+        CalendarCommand("create-calendar", "Create Calendar.", false, false),
+        CalendarCommand("update-calendar", "Update Calendar.", true, false),
+        CalendarCommand("create-calendar-event", "Create Calendar Event.", false, true),
+        CalendarCommand("update-calendar-event", "Update Calendar Event.", true, true),
         Command("update-subject", "Edit an existing Genesis subject with revision validation.", "Contribute", "World",
             "Reader and Contributor on the Genesis world, original principal and participant only. " +
             "Use canonical world and subject IDs, positive expectedRevision and at least one field. " +
@@ -33,9 +37,25 @@ internal static class GenesisCommands
             [Text("operationId"), Text("world"), Text("name"), new("summary", FieldType.String, false)])
     ];
 
+    static InstitutionCommand CalendarCommand(string name, string description, bool edit, bool isEvent)
+    {
+        List<ContractField> fields = [Text("operationId"), Text("world"), Text("name")];
+        if (edit) fields.AddRange([Text("id"), new("expectedRevision", FieldType.Integer)]);
+        if (isEvent) fields.AddRange([Text("calendar"), Text("summary"), Text("details"), Text("rule")]);
+        else fields.AddRange([Text("description"), Text("definition")]);
+        return Command(name, description, "Contribute", "World",
+            "Genesis Reader + Contributor. Full replacement, author only for updates. Retry identical UUID and fields. " +
+            "One-based indexes. " + (isEvent ?
+            """rule JSON string {start:{year,month,date},end:null or same shape,frequency:once|weekly|monthly|annual,weekday:null,month:null,date:null,subjects:[IDs]}. Set weekday for weekly, date for monthly, month and date for annual. End inclusive.""" :
+            """definition JSON string {weekdays:[names],months:[{name,days}],epoch:string,firstYear:int,firstWeekday:int,seasons:[{name,fromMonth,fromDay,toMonth,toDay}]}. Use [] for no seasons. Optional skipYearZero boolean defaults false."""), fields.ToArray());
+    }
+
     static InstitutionCommand Command(string name, string description, string permission, string scope,
         string constraints, ContractField[] fields)
     {
+        bool calendar = name.Contains("calendar");
+        bool isEvent = name.EndsWith("-event");
+        bool updating = name.StartsWith("update-");
         bool editing = name == "update-subject";
         bool founding = name == "found-world";
         async Task<bool> Allowed(IServiceProvider sp, CapabilityRequest request, CancellationToken ct)
@@ -49,9 +69,19 @@ internal static class GenesisCommands
             if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty("world", out var target) ||
                 target.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(target.GetString()) ||
                 !await access.CanContribute(target.GetString(), ct)) return false;
-            if (!editing) return true;
+            if (!updating) return true;
             if (!args.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String) return false;
             var db = sp.GetRequiredKeyedService<IMongoDatabase>("WorldForge");
+            if (calendar)
+            {
+                var world = target.GetString();
+                var key = id.GetString();
+                Entry? row = isEvent
+                    ? await db.GetCollection<CalendarEvent>("calendarEvents").Find(x => x.Id == key && x.WorldId == world).FirstOrDefaultAsync(ct)
+                    : await db.GetCollection<WorldCalendar>("calendars").Find(x => x.Id == key && x.WorldId == world).FirstOrDefaultAsync(ct);
+                return row != null && row.Created.Principal == request.Actor.PrincipalId.ToString("N") &&
+                    row.Created.Participant == request.Actor.ParticipantId.ToString("N");
+            }
             return await GenesisWorkspace.CanEditSubject(db, target.GetString()!, id.GetString()!, request.Actor, ct);
         }
 
@@ -71,6 +101,30 @@ internal static class GenesisCommands
             var id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)).AsSpan(0, 16));
             var access = WorldForgeFactory.Invocation(sp, request);
             var clock = sp.GetRequiredService<TimeProvider>();
+            if (calendar)
+            {
+                var seen = new HashSet<string>();
+                foreach (var property in args.EnumerateObject())
+                    if (!seen.Add(property.Name) || !fields.Any(f => f.Name == property.Name) ||
+                        property.Value.ValueKind != (property.Name == "expectedRevision" ? JsonValueKind.Number : JsonValueKind.String))
+                        return new ApplicationFailure("InvalidInput");
+                int expected = 0;
+                if (seen.Count != fields.Length || (updating && (!args.GetProperty("expectedRevision").TryGetInt32(out expected) || expected <= 0)))
+                    return new ApplicationFailure("InvalidInput");
+                string Value(string field) => args.GetProperty(field).GetString()!;
+                var store = new GenesisWorkspace(sp.GetRequiredKeyedService<IMongoDatabase>("WorldForge"), access, clock);
+                try
+                {
+                    return await store.SaveCalendar(world!, request.Capability, operation, updating ? Value("id") : null,
+                        expected, Value("name"), Value(isEvent ? "summary" : "description"),
+                        isEvent ? null : JsonSerializer.Deserialize<CalendarDefinition>(Value("definition"), GenesisWorkspace.CalendarJson)
+                            ?? throw new JsonException(),
+                        isEvent ? Value("calendar") : null, isEvent ? Value("details") : "",
+                        isEvent ? JsonSerializer.Deserialize<EventRule>(Value("rule"), GenesisWorkspace.CalendarJson)
+                            ?? throw new JsonException() : null, ct);
+                }
+                catch (Exception ex) when (ex is JsonException or ArgumentException) { return new ApplicationFailure("InvalidInput"); }
+            }
             if (editing)
             {
                 if (!SubjectPatch.TryParse(args, out var patch)) return new ApplicationFailure("InvalidInput");
@@ -97,7 +151,7 @@ internal static class GenesisCommands
         }
 
         return new(new("world-forge", new(name, description), OperationKind.Command, fields,
-            editing ? new("UpdateReceipt", [Text("operationId"), Text("id"), Text("world"), Text("principal"),
+            editing || calendar ? new("UpdateReceipt", [Text("operationId"), Text("id"), Text("world"), Text("principal"),
                 Text("participant"), new("revision", FieldType.Integer)]) :
             new("CreationReceipt", [Text("operationId"), Text("id"), Text("world"), Text("principal"), Text("participant")]),
             "WorldForge." + permission, scope, constraints, Allowed), Execute);
