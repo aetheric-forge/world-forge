@@ -29,9 +29,19 @@ public class CatalogueQueryTests
             var contract = command.Contract;
             Assert.Contains(contract.Definition, factory.Template.Capabilities);
             Assert.Equal(OperationKind.Command, contract.Kind);
-            Assert.All(contract.Input, f => Assert.Equal(FieldType.String, f.Type));
+            Assert.All(contract.Input, f => Assert.Equal(f.Name == "expectedRevision" ? FieldType.Integer : FieldType.String, f.Type));
+            var edit = contract.Definition.Name == "update-subject";
+            if (edit)
+            {
+                Assert.Equal("WorldForge.Contribute", contract.Permission);
+                Assert.Equal("World", contract.Scope);
+                Assert.Equal(["name", "summary", "details"], contract.Input.Where(f => !f.Required).Select(f => f.Name).ToArray());
+                Assert.Equal(["operationId", "id", "world", "principal", "participant", "revision"],
+                    contract.Output.Fields.Select(f => f.Name).ToArray());
+                Assert.Equal(FieldType.Integer, contract.Output.Fields.Last().Type);
+            }
             var founding = contract.Definition.Name == "found-world";
-            Assert.Equal(founding ? new[] { "operationId", "name", "premise" } : new[] { "operationId", "world", "name" },
+            Assert.Equal(edit ? new[] { "operationId", "world", "id", "expectedRevision" } : founding ? new[] { "operationId", "name", "premise" } : new[] { "operationId", "world", "name" },
                 contract.Input.Where(f => f.Required).Select(f => f.Name));
             var request = new CapabilityRequest(actor, "world-forge", "world-forge." + contract.Definition.Name,
                 OperationKind.Command, contract.Permission, null);
@@ -51,7 +61,7 @@ public class CatalogueQueryTests
         using var services = new ServiceCollection().AddSingleton<IWorldCatalogue>(new Catalogue())
             .AddSingleton<IWorldPermissions>(new FixturePermissions(participant, () => scope, () => false))
             .BuildServiceProvider();
-        Assert.Equal(2, factory.Commands.Count);
+        Assert.Equal(3, factory.Commands.Count);
         Assert.Equal(9, factory.Queries.Count);
         foreach (var query in factory.Queries)
         {

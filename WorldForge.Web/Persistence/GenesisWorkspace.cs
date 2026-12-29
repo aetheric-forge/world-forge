@@ -12,7 +12,7 @@ public sealed class SubmissionConflictException() : ArgumentException("The earli
 
 public sealed class SubjectConflictException() : ArgumentException("Subject changed or unavailable. Refresh.");
 
-public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDatabase db,
+public sealed partial class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDatabase db,
     WorldAccess access, TimeProvider clock)
 {
     readonly IMongoCollection<Subject> subjects = db.GetCollection<Subject>("subjects");
@@ -80,7 +80,7 @@ public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDat
         if (result.MatchedCount != 1) throw new ArgumentException("Subject changed or unavailable. Refresh.");
     }
 
-    static string Hash(params object[] data) =>
+    static string Hash(params object?[] data) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(data)));
 
     static async Task<bool> Exists<T>(IMongoCollection<T> collection, T entry) where T : Entry
@@ -125,15 +125,21 @@ public sealed class GenesisWorkspace([FromKeyedServices("WorldForge")] IMongoDat
             .Project<Subject>(Builders<Subject>.Projection.Exclude(x => x.Images)).FirstOrDefaultAsync(ct);
     }
 
-    public async Task SaveSubject(string world, string id, int revision, string name, string summary, string[] labels,
-        string? details = null, SubjectImage[]? images = null)
+    static (string Name, string Summary) ValidateSubject(string name, string summary, string? details)
     {
-        var actor = await Write(world);
         name = Line(name);
         summary = summary.ReplaceLineEndings("\n").Trim();
         if (summary.Length > 250 || summary.Count(c => c == '\n') > 2 || summary.Any(c => char.IsControl(c) && c != '\n'))
             throw new ArgumentException("Use up to three lines and 250 characters for the summary.");
         if (details?.Length > 50000) throw new ArgumentException("Use at most 50,000 characters for details.");
+        return (name, summary);
+    }
+
+    public async Task SaveSubject(string world, string id, int revision, string name, string summary, string[] labels,
+        string? details = null, SubjectImage[]? images = null)
+    {
+        var actor = await Write(world);
+        (name, summary) = ValidateSubject(name, summary, details);
         if (images != null)
         {
             if (images.Length > SubjectImage.MaxCount || images.Sum(i => i.Bytes.LongLength) > SubjectImage.MaxBytes)

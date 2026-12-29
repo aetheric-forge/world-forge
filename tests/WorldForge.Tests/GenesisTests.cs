@@ -12,7 +12,7 @@ using WorldForge.Web.Persistence;
 using Xunit;
 using static WorldForge.Web.Domain.Genesis;
 
-public class GenesisTests
+public partial class GenesisTests
 {
     [Fact]
     public void ReservationNeedsReasonsAndResolutionsSurviveReopening()

@@ -24,7 +24,7 @@ Campus enables the module using WorldForge__Enabled=true when scoped MongoDB con
 
 The factory publishes [read-only Genesis queries](GENESIS.md#campus-queries) alongside the `world-forge.worlds` query through its institution template and query contract. It requires active World Forge participation and a current Reader grant. An institution grant lists all worlds. Otherwise the query lists only the union of readable worlds. Results contain only world ID, name and lifecycle phase.
 
-The same factory registers [founding and subject creation](GENESIS.md#campus-commands). Both commands use the browser application services. A caller needs the corresponding write assignment in addition to Reader.
+The same factory registers [founding, subject creation and author-only subject editing](GENESIS.md#campus-commands). Subject updates require a transaction-capable MongoDB replica set and retain durable operation receipts. A caller needs the corresponding write assignment in addition to Reader.
 
 Game Room belongs to World Forge. Future campaign and session operations use the same institution and World Forge participant identity, with separate campaign roles and visibility rules. No Game Room operations are advertised by this pilot.
 

@@ -14,6 +14,9 @@ capabilities:
   - id: create-subject
     name: Create Subject
     description: Create a subject in a Genesis world.
+  - id: update-subject
+    name: Update Subject
+    description: Edit an existing Genesis subject with revision validation.
   - id: worlds
     name: Worlds
     description: List world identifiers, names and lifecycle phases.
