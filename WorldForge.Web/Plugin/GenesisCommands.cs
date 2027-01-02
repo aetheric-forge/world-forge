@@ -15,6 +15,21 @@ internal static class GenesisCommands
 
     internal static readonly InstitutionCommand[] All =
     [
+        Command("assign-classification", "Add a classification to a Genesis subject you authored.", "Contribute", "World",
+            "Original principal and participant only. Provide the current subject revision and a single classification name. Existing memberships are preserved.",
+            [Text("operationId"), Text("world"), Text("id"), new("expectedRevision", FieldType.Integer), Text("name")],
+            a => new AssignClassification(a.GetProperty("id").GetString()!, a.GetProperty("expectedRevision").GetInt32(),
+                a.GetProperty("name").GetString()!)),
+        Command("define-relationship", "Define or reuse relationship wording in Genesis.", "Contribute", "World",
+            "Provide forward and inverse wording. For symmetric types use identical wording.",
+            [Text("operationId"), Text("world"), Text("forward"), Text("inverse"), new("symmetric", FieldType.Boolean)],
+            a => new DefineRelationship(a.GetProperty("forward").GetString()!, a.GetProperty("inverse").GetString()!,
+                a.GetProperty("symmetric").GetBoolean())),
+        Command("connect-subjects", "Connect two existing Genesis subjects.", "Contribute", "World",
+            "Use IDs from subjects and relationship-types. Set inverse true to read the inverse wording from the first subject.",
+            [Text("operationId"), Text("world"), Text("from"), Text("to"), Text("definition"), new("inverse", FieldType.Boolean)],
+            a => new ConnectSubjects(a.GetProperty("from").GetString()!, a.GetProperty("to").GetString()!,
+                a.GetProperty("definition").GetString()!, a.GetProperty("inverse").GetBoolean())),
         Command("ask-question", "Open a creative question in Genesis.", "Contribute", "World",
             "Contributor. One line up to 500 characters. Supply an array of active subject IDs, possibly empty.",
             [Text("operationId"), Text("world"), Text("text"), new("subjects", FieldType.Strings)],
@@ -73,6 +88,7 @@ internal static class GenesisCommands
             var valid = fields.FirstOrDefault(f => f.Name == property.Name)?.Type switch
             {
                 FieldType.Integer => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var n) && n is > 0 and < int.MaxValue,
+                FieldType.Boolean => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
                 FieldType.String => value.ValueKind == JsonValueKind.String,
                 FieldType.Strings => value.ValueKind == JsonValueKind.Array &&
                     value.EnumerateArray().All(x => x.ValueKind == JsonValueKind.String),
@@ -102,7 +118,7 @@ internal static class GenesisCommands
             if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty("world", out var target) ||
                 target.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(target.GetString()) ||
                 !await access.CanContribute(target.GetString(), ct)) return false;
-            if (!updating) return true;
+            if (!updating && name != "assign-classification") return true;
             if (!args.TryGetProperty("id", out var id) || id.ValueKind != JsonValueKind.String) return false;
             var db = sp.GetRequiredKeyedService<IMongoDatabase>("WorldForge");
             if (calendar)
@@ -191,7 +207,7 @@ internal static class GenesisCommands
         }
 
         return new(new("world-forge", new(name, description), OperationKind.Command, fields,
-            editing || calendar || parse != null ? new("UpdateReceipt", [Text("operationId"), Text("id"), Text("world"), Text("principal"),
+            editing || calendar || name is "ask-question" or "decide-question" or "assign-classification" ? new("UpdateReceipt", [Text("operationId"), Text("id"), Text("world"), Text("principal"),
                 Text("participant"), new("revision", FieldType.Integer)]) :
             new("CreationReceipt", [Text("operationId"), Text("id"), Text("world"), Text("principal"), Text("participant")]),
             "WorldForge." + permission, scope, constraints, Allowed), Execute);

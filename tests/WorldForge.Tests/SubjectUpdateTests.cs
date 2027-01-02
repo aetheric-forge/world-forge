@@ -22,10 +22,11 @@ public partial class GenesisTests
         public IMongoCollection<Subject> Subjects => Db.GetCollection<Subject>("subjects");
         public IMongoCollection<BsonDocument> Receipts => Db.GetCollection<BsonDocument>("operationReceipts");
         public Task<Subject> Current() => Subjects.Find(x => x.Id == Id).SingleAsync();
-        public async Task Seed()
+        public async Task Seed(bool withSubject = true)
         {
             await new MongoWorldCatalogue(Db).AddAsync(World.Found("Island", "Test", "actor", "fixture",
                 DateTimeOffset.UtcNow) with { Id = WorldId });
+            if (!withSubject) return;
             var credit = new Credit(Actor.PrincipalId.ToString("N"), DateTime.UnixEpoch)
                 { Participant = Actor.ParticipantId.ToString("N") };
             await Subjects.InsertOneAsync(new(Id, WorldId, credit, "original", "Tower", "Old", ["b", "a"], 1, credit)

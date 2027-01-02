@@ -29,7 +29,7 @@ public class CatalogueQueryTests
             var contract = command.Contract;
             Assert.Contains(contract.Definition, factory.Template.Capabilities);
             Assert.Equal(OperationKind.Command, contract.Kind);
-            Assert.All(contract.Input, f => Assert.Equal(f.Name switch { "expectedRevision" => FieldType.Integer, "subjects" => FieldType.Strings, _ => FieldType.String }, f.Type));
+            Assert.All(contract.Input, f => Assert.Equal(f.Name switch { "expectedRevision" => FieldType.Integer, "subjects" => FieldType.Strings, "symmetric" => FieldType.Boolean, "inverse" when contract.Definition.Name == "connect-subjects" => FieldType.Boolean, _ => FieldType.String }, f.Type));
             var edit = contract.Definition.Name == "update-subject";
             if (edit)
             {
@@ -46,7 +46,7 @@ public class CatalogueQueryTests
                 Assert.Contains(contract.Input, f => f.Required && f.Name == (contract.Definition.Name.EndsWith("-event") ? "rule" : "definition"));
                 Assert.Equal("WorldForge.Contribute", contract.Permission);
             }
-            else if (contract.Definition.Name is "ask-question" or "decide-question")
+            else if (contract.Definition.Name is "ask-question" or "decide-question" or "define-relationship" or "connect-subjects" or "assign-classification")
             {
                 Assert.Equal("WorldForge.Contribute", contract.Permission);
                 Assert.Equal("World", contract.Scope);
@@ -72,7 +72,7 @@ public class CatalogueQueryTests
         using var services = new ServiceCollection().AddSingleton<IWorldCatalogue>(new Catalogue())
             .AddSingleton<IWorldPermissions>(new FixturePermissions(participant, () => scope, () => false))
             .BuildServiceProvider();
-        Assert.Equal(9, factory.Commands.Count);
+        Assert.Equal(12, factory.Commands.Count);
         Assert.Equal(13, factory.Queries.Count);
         foreach (var query in factory.Queries)
         {

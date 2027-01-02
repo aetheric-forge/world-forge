@@ -138,6 +138,12 @@ public sealed partial class GenesisWorkspace([FromKeyedServices("WorldForge")] I
         return (name, summary);
     }
 
+    static string ClassificationId(string world, string name) => Hash(world, name.ToUpperInvariant());
+
+    static UpdateDefinition<Classification> NewClassification(string id, string name, Credit actor) =>
+        Builders<Classification>.Update.SetOnInsert(x => x.Name, name)
+            .SetOnInsert(x => x.Created, actor).SetOnInsert(x => x.Request, id);
+
     public async Task SaveSubject(string world, string id, int revision, string name, string summary, string[] labels,
         string? details = null, SubjectImage[]? images = null)
     {
@@ -150,15 +156,14 @@ public sealed partial class GenesisWorkspace([FromKeyedServices("WorldForge")] I
             foreach (var image in images) image.Format();
         }
         var names = labels.Select(n => Line(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        var ids = names.Select(n => Hash(world, n.ToUpperInvariant())).ToArray();
+        var ids = names.Select(n => ClassificationId(world, n)).ToArray();
         var previous = revision == 0 ? null : await subjects.Find(x => x.WorldId == world && x.Id == id
             && x.Deleted == null && x.Revision == revision).FirstOrDefaultAsync() ?? throw new SubjectConflictException();
         for (int i = 0; i < names.Length; i++)
         {
             var key = ids[i];
             await classes.UpdateOneAsync(x => x.Id == key && x.WorldId == world,
-                Builders<Classification>.Update.SetOnInsert(x => x.Name, names[i])
-                .SetOnInsert(x => x.Created, actor).SetOnInsert(x => x.Request, key), new UpdateOptions { IsUpsert = true });
+                NewClassification(key, names[i], actor), new UpdateOptions { IsUpsert = true });
         }
         if (previous == null)
             await Insert(subjects, new(id, world, actor, Hash(name, summary, ids, details ?? "", images ?? []), name, summary, ids, 1, actor)
@@ -168,12 +173,18 @@ public sealed partial class GenesisWorkspace([FromKeyedServices("WorldForge")] I
             Updated = actor, Revision = revision + 1 }, revision);
     }
 
+    static (string Forward, string Inverse, string Key) Wording(string world, string forward, string inverse, bool symmetric)
+    {
+        forward = Line(forward);
+        inverse = symmetric ? forward : Line(inverse);
+        return (forward, inverse, Hash(world, forward.ToUpperInvariant(), inverse.ToUpperInvariant(), symmetric));
+    }
+
     public async Task Define(string world, string forward, string inverse, bool symmetric, Definition? original = null)
     {
         var actor = await Write(world);
-        forward = Line(forward);
-        inverse = symmetric ? forward : Line(inverse);
-        var key = Hash(world, forward.ToUpperInvariant(), inverse.ToUpperInvariant(), symmetric);
+        string key;
+        (forward, inverse, key) = Wording(world, forward, inverse, symmetric);
         // Legacy IDs were derived from wording. Keep them stable for all existing links.
         var match = await definitions.Find(x => x.WorldId == world &&
             (x.WordingKey == key || (x.WordingKey == null && x.Id == key))).FirstOrDefaultAsync();

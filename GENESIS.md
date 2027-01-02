@@ -276,3 +276,42 @@ Read questions after RevisionConflict and use a new UUID for a revised decision.
   Reserved or Resolved). Supply reason when entering or leaving Reserved and answer
   only when resolving. Read decisions for history. A successful transition increments
   the revision once, including when the response is lost and the caller retries.
+
+### Relationship commands
+
+Use the same Genesis contributor, replica set, world and operationId requirements as
+question commands. Read relationship-types first. Both commands return creation receipts.
+
+- world-forge.define-relationship takes forward and inverse wording and a symmetric
+  boolean. Use identical wording for symmetric links. Matching wording returns the
+  existing definition ID, including legacy IDs.
+- world-forge.connect-subjects takes from, to and definition IDs and an inverse boolean.
+  Set inverse to true to reverse directional wording. Symmetric links use stable ID order.
+  Read relationships to see stored orientation. A separate submission of an existing
+  edge returns AlreadyConnected. Retries with the original UUID return the original receipt.
+
+### Assigning classifications
+
+world-forge.assign-classification requires the same principal and participant who
+created the subject, Reader and Contributor grants, and a transaction-capable replica set.
+Supply operationId, world, id, expectedRevision and name (one label without commas).
+The command adds a label without replacing any existing memberships. It reuses the
+browser's case-insensitive label identity. An existing membership returns the current
+revision unchanged. Read subject and classifications to resolve IDs to names.
+Existing collaborative browser editing is unchanged.
+
+### Gloamford preparation walkthrough
+
+Run GloamfordPreparationRoundTripsBetweenCampusAndBlazor with GENESIS_TEST_MONGO=1
+and the disposable loopback replica set described above. The test creates a randomly
+named database and drops it on disposal. No live world ID or service token is required.
+
+The test invokes Campus contracts to prepare a location, witness, bell, relationship,
+classification, linked question and dated interview. A different contributor uses
+Blazor component events to search for the witness, follow the link, resolve the question
+and open the interview. Campus then reads the decision and reopens the question.
+
+For deployment verification, align the Web and Admin pins with the merged implementation,
+rediscover world-forge capabilities as a Contributor, and verify all five new commands.
+Repeat the walkthrough in an isolated test world. Check Reader-only denial and confirm
+that Creator access is unnecessary. Never use live Istren for the fixture.

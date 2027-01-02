@@ -26,6 +26,8 @@ See [Genesis calendar capabilities](GENESIS.md#campus-calendar-capabilities) for
 
 The factory publishes [read-only Genesis queries](GENESIS.md#campus-queries) alongside the `world-forge.worlds` query through its institution template and query contract. It requires active World Forge participation and a current Reader grant. An institution grant lists all worlds. Otherwise the query lists only the union of readable worlds. Results contain only world ID, name and lifecycle phase.
 
+[Genesis preparation commands](GENESIS.md#creative-question-commands) let contributors open and decide questions, define relationships, connect subjects and assign classifications to their own subjects. These commands require a transaction-capable replica set. See the [Gloamford fixture](GENESIS.md#gloamford-preparation-walkthrough) for verification.
+
 The same factory registers [founding, subject creation and author-only subject editing](GENESIS.md#campus-commands). Subject updates require a transaction-capable MongoDB replica set and retain durable operation receipts. A caller needs the corresponding write assignment in addition to Reader.
 
 Game Room belongs to World Forge. Future campaign and session operations use the same institution and World Forge participant identity, with separate campaign roles and visibility rules. No Game Room operations are advertised by this pilot.
