@@ -6,6 +6,8 @@ using static WorldForge.Web.Domain.Genesis;
 namespace WorldForge.Web.Persistence;
 
 internal abstract record AuthoringChange;
+internal sealed record DefineRelationship(string Forward, string Inverse, bool Symmetric) : AuthoringChange;
+internal sealed record ConnectSubjects(string From, string To, string Definition, bool Inverse) : AuthoringChange;
 internal sealed record AskQuestion(string Text, string[] Subjects) : AuthoringChange;
 internal sealed record DecideQuestion(string Id, int ExpectedRevision, string State, string Answer, string Reason) : AuthoringChange;
 
@@ -23,6 +25,9 @@ public sealed partial class GenesisWorkspace
             if (saved.World != world || saved.Capability != command || saved.Actor.Principal != actor.Principal ||
                 saved.Actor.Participant != actor.Participant) throw new UnauthorizedAccessException();
             if (saved.Fingerprint != fingerprint) return new ApplicationFailure("OperationConflict", true);
+            if (change is DefineRelationship or ConnectSubjects)
+                return new { operationId = saved.OperationId, id = saved.Target, world, principal = actor.Principal,
+                    participant = actor.Participant };
             return new { operationId = saved.OperationId, id = saved.Target, world, principal = actor.Principal,
                 participant = actor.Participant, revision = saved.Revision };
         }
@@ -35,6 +40,29 @@ public sealed partial class GenesisWorkspace
             int previous = 0, revision = 1;
             switch (change)
             {
+                case DefineRelationship define:
+                    var (forward, inverse, wording) = Wording(world, define.Forward, define.Inverse, define.Symmetric);
+                    if (define.Symmetric && Line(define.Inverse) != forward) return new ApplicationFailure("InvalidInput");
+                    var existing = await definitions.Find(session, x => x.WorldId == world &&
+                        (x.WordingKey == wording || (x.WordingKey == null && x.Id == wording))).FirstOrDefaultAsync(token);
+                    if (existing != null) target = existing.Id;
+                    else await definitions.InsertOneAsync(session,
+                        new Definition(key, world, actor, wording, forward, inverse, define.Symmetric) { WordingKey = wording },
+                        cancellationToken: token);
+                    break;
+                case ConnectSubjects link:
+                    if (link.From == link.To) return new ApplicationFailure("InvalidInput");
+                    var kind = await definitions.Find(session, x => x.WorldId == world && x.Id == link.Definition)
+                        .FirstOrDefaultAsync(token);
+                    if (kind == null || await subjects.CountDocumentsAsync(session, x => x.WorldId == world &&
+                        x.Deleted == null && (x.Id == link.From || x.Id == link.To), cancellationToken: token) != 2)
+                        return new ApplicationFailure("Unavailable");
+                    var (from, to) = kind.Orient(link.From, link.To, link.Inverse);
+                    if (await links.Find(session, x => x.WorldId == world && x.From == from && x.To == to &&
+                        x.DefinitionId == kind.Id).AnyAsync(token)) return new ApplicationFailure("AlreadyConnected");
+                    await links.InsertOneAsync(session, new Connection(key, world, actor, Hash(from, to, kind.Id, ""),
+                        from, to, kind.Id), cancellationToken: token);
+                    break;
                 case AskQuestion ask:
                     var ids = ask.Subjects.Distinct().ToArray();
                     if (ids.Length > 0 && await subjects.CountDocumentsAsync(session,
@@ -65,6 +93,12 @@ public sealed partial class GenesisWorkspace
             await receipts.InsertOneAsync(session, receipt, cancellationToken: token);
             return Replay(receipt);
         }
-        return await CommitOperation(key, Apply, Replay, ct);
+        try { return await CommitOperation(key, Apply, Replay, ct); }
+        catch (MongoWriteException ex) when (ex.WriteError.Category == ServerErrorCategory.DuplicateKey &&
+            change is DefineRelationship or ConnectSubjects)
+        {
+            // Another operation won the wording or oriented-edge index. Re-read it in a fresh snapshot.
+            return await CommitOperation(key, Apply, Replay, ct);
+        }
     }
 }

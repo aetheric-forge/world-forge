@@ -14,6 +14,12 @@ capabilities:
   - id: decide-question
     name: Decide Question
     description: Record a creative question transition.
+  - id: define-relationship
+    name: Define Relationship
+    description: Define or reuse relationship wording in Genesis.
+  - id: connect-subjects
+    name: Connect Subjects
+    description: Connect two existing Genesis subjects.
   - id: found-world
     name: Found World
     description: Found a Genesis world.
