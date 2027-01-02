@@ -123,9 +123,12 @@ public sealed partial class GenesisWorkspace
                      x.Revision == patch.ExpectedRevision && x.Created.Principal == principal &&
                      x.Created.Participant == participant, set.Combine(changes), cancellationToken: token);
             if (result.MatchedCount != 1) return new ApplicationFailure("RevisionConflict", true);
+            var writes = new WriteSet();
+            if (revision != current.Revision) writes.Add(subjects, patch.Id);
             var receipt = new OperationReceipt(key, "world-forge.update-subject", operationId, world, patch.Id,
                 actor, fingerprint, current.Revision, revision, fields.ToArray());
             await receipts.InsertOneAsync(session, receipt, cancellationToken: token);
+            await revisions.Record(session, world, actor, Guid.ParseExact(key, "N"), writes, access, token);
             return Replay(receipt);
         }
 

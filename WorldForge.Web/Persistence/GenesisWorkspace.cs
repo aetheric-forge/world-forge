@@ -67,48 +67,54 @@ public sealed partial class GenesisWorkspace([FromKeyedServices("WorldForge")] I
             edges, prompts, actor != null);
     }
 
-    public async Task DeleteSubject(string world, string id, int revision)
+    public Task DeleteSubject(string world, string id, int revision) => Edit(world, async (session, actor, writes) =>
     {
-        var actor = await Write(world);
-        if (await events.Find(x => x.WorldId == world && x.Rule.Subjects.Contains(id)).AnyAsync())
+        if (await events.Find(session, x => x.WorldId == world && x.Rule.Subjects.Contains(id)).AnyAsync())
             throw new ArgumentException("Remove calendar event references before deleting this subject.");
-        if (await links.Find(x => x.WorldId == world && (x.From == id || x.To == id)).AnyAsync()
-            || await questions.Find(x => x.WorldId == world && x.Deleted == null && x.Subjects.Contains(id)).AnyAsync())
+        if (await links.Find(session, x => x.WorldId == world && (x.From == id || x.To == id)).AnyAsync()
+            || await questions.Find(session, x => x.WorldId == world && x.Deleted == null && x.Subjects.Contains(id)).AnyAsync())
             throw new ArgumentException("This subject is used in a connection or question and cannot be deleted.");
 
-        var result = await subjects.UpdateOneAsync(x => x.WorldId == world && x.Id == id
+        var result = await subjects.UpdateOneAsync(session, x => x.WorldId == world && x.Id == id
             && x.Revision == revision && x.Deleted == null && (x.CalendarLinks == null || x.CalendarLinks == 0),
             Builders<Subject>.Update.Set(x => x.Deleted, actor).Inc(x => x.Revision, 1));
         if (result.MatchedCount != 1) throw new ArgumentException("Subject changed or unavailable. Refresh.");
-    }
+        writes.Add(subjects, id);
+    });
 
     static string Hash(params object?[] data) =>
         Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(data)));
 
-    static async Task<bool> Exists<T>(IMongoCollection<T> collection, T entry) where T : Entry
+    static async Task<bool> Exists<T>(IClientSessionHandle session, IMongoCollection<T> collection, T entry) where T : Entry
     {
-        var old = await collection.Find(x => x.WorldId == entry.WorldId && x.Id == entry.Id).FirstOrDefaultAsync();
+        var old = await collection.Find(session, x => x.WorldId == entry.WorldId && x.Id == entry.Id).FirstOrDefaultAsync();
         if (old == null) return false;
         if (old.Created.Principal != entry.Created.Principal || old.Request != entry.Request)
             throw new SubmissionConflictException();
         return true;
     }
 
-    static async Task Insert<T>(IMongoCollection<T> collection, T entry) where T : Entry
+    static async Task Insert<T>(IClientSessionHandle session, WriteSet writes, IMongoCollection<T> collection, T entry) where T : Entry
     {
-        try { await collection.InsertOneAsync(entry); }
+        if (session.IsInTransaction && await Exists(session, collection, entry)) return;
+        try
+        {
+            await collection.InsertOneAsync(session, entry);
+            writes.Add(collection, entry.Id);
+        }
         catch (MongoWriteException ex) when (ex.WriteError.Category == ServerErrorCategory.DuplicateKey)
         {
-            if (!await Exists(collection, entry)) throw new ArgumentException("This connection already exists.");
+            if (session.IsInTransaction || !await Exists(session, collection, entry)) throw new ArgumentException("This connection already exists.");
         }
     }
 
-    static async Task Replace<T>(IMongoCollection<T> collection, T item, int revision) where T : Entry
+    static async Task Replace<T>(IClientSessionHandle session, WriteSet writes, IMongoCollection<T> collection, T item, int revision) where T : Entry
     {
         var filter = Builders<T>.Filter;
         var match = filter.Eq(x => x.WorldId, item.WorldId) & filter.Eq(x => x.Id, item.Id) & filter.Eq("Revision", revision);
         if (item is Subject subject) match &= filter.Eq<int?>("CalendarLinks", subject.CalendarLinks);
-        var result = await collection.ReplaceOneAsync(match, item);
+        var result = await collection.ReplaceOneAsync(session, match, item);
+        if (result.ModifiedCount > 0) writes.Add(collection, item.Id);
         if (result.MatchedCount != 1 && item is Subject) throw new SubjectConflictException();
         if (result.MatchedCount != 1) throw new ArgumentException("Another contributor made a change. Copy your draft and refresh.");
     }
@@ -144,10 +150,9 @@ public sealed partial class GenesisWorkspace([FromKeyedServices("WorldForge")] I
         Builders<Classification>.Update.SetOnInsert(x => x.Name, name)
             .SetOnInsert(x => x.Created, actor).SetOnInsert(x => x.Request, id);
 
-    public async Task SaveSubject(string world, string id, int revision, string name, string summary, string[] labels,
-        string? details = null, SubjectImage[]? images = null)
+    public Task SaveSubject(string world, string id, int revision, string name, string summary, string[] labels,
+        string? details = null, SubjectImage[]? images = null) => Edit(world, async (session, actor, writes) =>
     {
-        var actor = await Write(world);
         (name, summary) = ValidateSubject(name, summary, details);
         if (images != null)
         {
@@ -157,21 +162,22 @@ public sealed partial class GenesisWorkspace([FromKeyedServices("WorldForge")] I
         }
         var names = labels.Select(n => Line(n)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         var ids = names.Select(n => ClassificationId(world, n)).ToArray();
-        var previous = revision == 0 ? null : await subjects.Find(x => x.WorldId == world && x.Id == id
+        var previous = revision == 0 ? null : await subjects.Find(session, x => x.WorldId == world && x.Id == id
             && x.Deleted == null && x.Revision == revision).FirstOrDefaultAsync() ?? throw new SubjectConflictException();
         for (int i = 0; i < names.Length; i++)
         {
             var key = ids[i];
-            await classes.UpdateOneAsync(x => x.Id == key && x.WorldId == world,
+            var added = await classes.UpdateOneAsync(session, x => x.Id == key && x.WorldId == world,
                 NewClassification(key, names[i], actor), new UpdateOptions { IsUpsert = true });
+            if (added.UpsertedId != null) writes.Add(classes, key);
         }
         if (previous == null)
-            await Insert(subjects, new(id, world, actor, Hash(name, summary, ids, details ?? "", images ?? []), name, summary, ids, 1, actor)
+            await Insert(session, writes, subjects, new(id, world, actor, Hash(name, summary, ids, details ?? "", images ?? []), name, summary, ids, 1, actor)
                 { Details = details ?? "", Images = images ?? [] });
-        else await Replace(subjects, previous with { Name = name, Summary = summary, Classes = ids,
+        else await Replace(session, writes, subjects, previous with { Name = name, Summary = summary, Classes = ids,
             Details = details ?? previous.Details, Images = images ?? previous.Images,
             Updated = actor, Revision = revision + 1 }, revision);
-    }
+    });
 
     static (string Forward, string Inverse, string Key) Wording(string world, string forward, string inverse, bool symmetric)
     {
@@ -180,13 +186,12 @@ public sealed partial class GenesisWorkspace([FromKeyedServices("WorldForge")] I
         return (forward, inverse, Hash(world, forward.ToUpperInvariant(), inverse.ToUpperInvariant(), symmetric));
     }
 
-    public async Task Define(string world, string forward, string inverse, bool symmetric, Definition? original = null)
+    public Task Define(string world, string forward, string inverse, bool symmetric, Definition? original = null) => Edit(world, async (session, actor, writes) =>
     {
-        var actor = await Write(world);
         string key;
         (forward, inverse, key) = Wording(world, forward, inverse, symmetric);
         // Legacy IDs were derived from wording. Keep them stable for all existing links.
-        var match = await definitions.Find(x => x.WorldId == world &&
+        var match = await definitions.Find(session, x => x.WorldId == world &&
             (x.WordingKey == key || (x.WordingKey == null && x.Id == key))).FirstOrDefaultAsync();
         if (match != null && match.Id != original?.Id)
         {
@@ -197,67 +202,69 @@ public sealed partial class GenesisWorkspace([FromKeyedServices("WorldForge")] I
         {
             if (original == null)
             {
-                await definitions.InsertOneAsync(new Definition(Id(), world, actor, key, forward, inverse, symmetric)
+                var id = Id();
+                await definitions.InsertOneAsync(session, new Definition(id, world, actor, key, forward, inverse, symmetric)
                     { WordingKey = key });
+                writes.Add(definitions, id);
                 return;
             }
             if (original.Symmetric != symmetric) throw new ArgumentException("Choose a different relationship to change symmetry.");
-            var result = await definitions.UpdateOneAsync(x => x.WorldId == world && x.Id == original.Id &&
+            var result = await definitions.UpdateOneAsync(session, x => x.WorldId == world && x.Id == original.Id &&
                 x.Forward == original.Forward && x.Inverse == original.Inverse && x.Symmetric == symmetric,
                 Builders<Definition>.Update.Set(x => x.Forward, forward).Set(x => x.Inverse, inverse)
                     .Set(x => x.WordingKey, key).Set(x => x.Updated, actor));
             if (result.MatchedCount == 0) throw new ArgumentException("Relationship changed. Refresh.");
+            if (result.ModifiedCount > 0) writes.Add(definitions, original.Id);
         }
         catch (MongoWriteException e) when (e.WriteError.Category == ServerErrorCategory.DuplicateKey)
         {
             throw new ArgumentException("That relationship already exists. Refresh.");
         }
-    }
+    });
 
     static FilterDefinition<Connection> Unchanged(string world, Connection edge) =>
         Builders<Connection>.Filter.Where(x => x.WorldId == world && x.Id == edge.Id &&
             x.From == edge.From && x.To == edge.To && x.DefinitionId == edge.DefinitionId);
 
-    public async Task Disconnect(string world, Connection edge)
+    public Task Disconnect(string world, Connection edge) => Edit(world, async (session, actor, writes) =>
     {
-        await Write(world);
-        if ((await links.DeleteOneAsync(Unchanged(world, edge))).DeletedCount == 0)
+        if ((await links.DeleteOneAsync(session, Unchanged(world, edge))).DeletedCount == 0)
             throw new ArgumentException("Connection changed. Refresh.");
-    }
+        writes.Add(links, edge.Id, removed: true);
+    });
 
-    public async Task EditConnection(string world, Connection edge, string from, string target, string definition, bool inverse)
+    public Task EditConnection(string world, Connection edge, string from, string target, string definition, bool inverse) => Edit(world, async (session, actor, writes) =>
     {
-        var actor = await Write(world);
         if (from == target || (edge.From != from && edge.To != from)) throw new ArgumentException("Choose another subject.");
-        await CheckSubjects(world, [from, target]);
-        var kind = await definitions.Find(x => x.WorldId == world && x.Id == definition).FirstOrDefaultAsync()
+        await CheckSubjects(session, world, [from, target]);
+        var kind = await definitions.Find(session, x => x.WorldId == world && x.Id == definition).FirstOrDefaultAsync()
             ?? throw new ArgumentException("Choose a relationship.");
         var (a, b) = kind.Orient(from, target, inverse);
         try
         {
-            var result = await links.UpdateOneAsync(Unchanged(world, edge), Builders<Connection>.Update
+            var result = await links.UpdateOneAsync(session, Unchanged(world, edge), Builders<Connection>.Update
                 .Set(x => x.From, a).Set(x => x.To, b).Set(x => x.DefinitionId, definition).Set(x => x.Updated, actor));
             if (result.MatchedCount == 0) throw new ArgumentException("Connection changed. Refresh.");
+            if (result.ModifiedCount > 0) writes.Add(links, edge.Id);
         }
         catch (MongoWriteException e) when (e.WriteError.Category == ServerErrorCategory.DuplicateKey)
         {
             throw new ArgumentException("This connection already exists.");
         }
-    }
+    });
 
-    async Task CheckSubjects(string world, string[] ids)
+    async Task CheckSubjects(IClientSessionHandle session, string world, string[] ids)
     {
-        if (await subjects.CountDocumentsAsync(x => x.WorldId == world && x.Deleted == null && ids.Contains(x.Id)) != ids.Distinct().Count())
+        if (await subjects.CountDocumentsAsync(session, x => x.WorldId == world && x.Deleted == null && ids.Contains(x.Id)) != ids.Distinct().Count())
             throw new ArgumentException("Choose subjects belonging to this world.");
     }
 
-    public async Task Connect(string world, string operation, string from, string definition, bool inverse,
-        string target, string? newName)
+    public Task Connect(string world, string operation, string from, string definition, bool inverse,
+        string target, string? newName) => Edit(world, async (session, actor, writes) =>
     {
-        var actor = await Write(world);
-        var kind = await definitions.Find(x => x.WorldId == world && x.Id == definition).FirstOrDefaultAsync()
+        var kind = await definitions.Find(session, x => x.WorldId == world && x.Id == definition).FirstOrDefaultAsync()
             ?? throw new ArgumentException("Choose a relationship.");
-        await CheckSubjects(world, newName == null ? [from, target] : [from]);
+        await CheckSubjects(session, world, newName == null ? [from, target] : [from]);
         if (newName != null)
         {
             newName = Line(newName);
@@ -266,12 +273,11 @@ public sealed partial class GenesisWorkspace([FromKeyedServices("WorldForge")] I
         var (a, b) = kind.Orient(from, target, inverse);
         var request = Hash(a, b, definition, newName ?? "");
         var edge = new Connection(Hash("connection", operation), world, actor, request, a, b, definition);
-        if (newName == null) { await Insert(links, edge); return; }
-        if (await Exists(links, edge)) return;
+        if (newName == null) { await Insert(session, writes, links, edge); return; }
+        if (await Exists(session, links, edge)) return;
         var subject = new Subject(operation, world, actor, request, newName, "", [], 1, actor);
-        if (transactions == true && !await Exists(subjects, subject))
+        if (!session.IsInTransaction && transactions == true && !await Exists(session, subjects, subject))
         {
-            using var session = await db.Client.StartSessionAsync();
             await session.WithTransactionAsync(async (s, ct) =>
             {
                 await subjects.InsertOneAsync(s, subject, cancellationToken: ct);
@@ -281,51 +287,48 @@ public sealed partial class GenesisWorkspace([FromKeyedServices("WorldForge")] I
             return;
         }
         // Standalone or resumed operation. Never replace a subject edited since the first attempt.
-        await Insert(subjects, subject);
-        await Insert(links, edge);
-    }
+        await Insert(session, writes, subjects, subject);
+        await Insert(session, writes, links, edge);
+    });
 
-    public async Task Ask(string world, string operation, string text, string[] ids)
+    public Task Ask(string world, string operation, string text, string[] ids) => Edit(world, async (session, actor, writes) =>
     {
-        var actor = await Write(world);
         text = Line(text, 500);
         ids = ids.Distinct().ToArray();
-        if (ids.Length > 0) await CheckSubjects(world, ids);
-        await Insert(questions, OpenQuestion(operation, world, actor, text, ids));
-    }
+        if (ids.Length > 0) await CheckSubjects(session, world, ids);
+        await Insert(session, writes, questions, OpenQuestion(operation, world, actor, text, ids));
+    });
 
     static Question OpenQuestion(string id, string world, Credit actor, string text, string[] ids) =>
         new(id, world, actor, Hash(text, ids), text, ids, QuestionState.Open,
             [new(QuestionState.Open, "", "", actor)], 1);
 
-    public async Task EditQuestion(string world, string id, int revision, string text, string[] ids)
+    public Task EditQuestion(string world, string id, int revision, string text, string[] ids) => Edit(world, async (session, actor, writes) =>
     {
-        var actor = await Write(world);
         text = Line(text, 500);
         ids = ids.Distinct().ToArray();
-        if (ids.Length > 0) await CheckSubjects(world, ids);
-        await UpdateQuestion(world, id, revision, Builders<Question>.Update
+        if (ids.Length > 0) await CheckSubjects(session, world, ids);
+        await UpdateQuestion(session, writes, world, id, revision, Builders<Question>.Update
             .Set(x => x.Text, text).Set(x => x.Subjects, ids).Set(x => x.Updated, actor));
-    }
+    });
 
-    public async Task DeleteQuestion(string world, string id, int revision)
+    public Task DeleteQuestion(string world, string id, int revision) => Edit(world, async (session, actor, writes) =>
     {
-        var actor = await Write(world);
-        await UpdateQuestion(world, id, revision, Builders<Question>.Update.Set(x => x.Deleted, actor));
-    }
+        await UpdateQuestion(session, writes, world, id, revision, Builders<Question>.Update.Set(x => x.Deleted, actor));
+    });
 
-    async Task UpdateQuestion(string world, string id, int revision, UpdateDefinition<Question> update)
+    async Task UpdateQuestion(IClientSessionHandle session, WriteSet writes, string world, string id, int revision, UpdateDefinition<Question> update)
     {
-        var result = await questions.UpdateOneAsync(x => x.WorldId == world && x.Id == id
+        var result = await questions.UpdateOneAsync(session, x => x.WorldId == world && x.Id == id
             && x.Revision == revision && x.Deleted == null, update.Inc(x => x.Revision, 1));
         if (result.MatchedCount != 1) throw new ArgumentException("Question changed or unavailable. Refresh.");
+        writes.Add(questions, id);
     }
 
-    public async Task Decide(string world, string id, int revision, QuestionState state, string answer, string reason)
+    public Task Decide(string world, string id, int revision, QuestionState state, string answer, string reason) => Edit(world, async (session, actor, writes) =>
     {
-        var actor = await Write(world);
-        var item = await questions.Find(x => x.WorldId == world && x.Deleted == null && x.Id == id).FirstOrDefaultAsync()
+        var item = await questions.Find(session, x => x.WorldId == world && x.Deleted == null && x.Id == id).FirstOrDefaultAsync()
             ?? throw new ArgumentException("Question unavailable.");
-        await Replace(questions, item.Decide(state, answer, reason, actor), revision);
-    }
+        await Replace(session, writes, questions, item.Decide(state, answer, reason, actor), revision);
+    });
 }

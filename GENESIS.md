@@ -386,7 +386,7 @@ one transaction and verification currently materializes the complete workspace.
 Pause and drain all Genesis writers for cutover, including multi-step saves.
 Keep them paused until revision-aware writes can take over without a gap.
 A snapshot alone cannot prevent a write between baseline capture and cutover.
-Do not run a production import until the follow-up commit stream, authorization,
+Do not run a production import until migration authorization,
 retention and recovery procedures are in place.
 
 The GenesisBaselineTests fixture uses isolated databases to exercise migration,
@@ -396,7 +396,7 @@ standalone refusal and missing or altered data.
 ### Phase 2B.2 · Append-only creative revisions
 
 `CreativeRevisionStream` is internal storage for Genesis authoring history.
-Normal editors and Campus commands do not call it yet. No import, automatic
+Only activated workspaces append to it. No import, automatic
 capture, migration or new capability runs when this code is deployed.
 
 The starting pin identifies the world, revision 1 and a digest of the complete
@@ -422,9 +422,45 @@ Preserve a soft deletion as a document including its deletion credit.
   separately to verify and load the starting content. Reads currently materialize
   the requested range. Historical reconstruction is planned for 2B.4.
 
-For 2B.3, resolve the actor and check grants and domain rules in the application
-service. Check the operation receipt before generating new changes. Enlist
-AppendInTransaction alongside the projection and receipt in the same snapshot
-transaction with majority commit. Abort all three on conflict. The storage layer
-accepts trusted post-images and does not enforce editor permissions. Never expose
-raw revisions as a participant query. Existing standalone writes are unchanged.
+### Phase 2B.3 · Revision-aware authoring
+
+Revision tracking is opt-in per Genesis world. Capturing a baseline alone does
+not activate it. There is no startup migration, administrative endpoint or
+automatic cutover. The internal activation method is exercised in disposable
+fixtures. Production migration still requires an authorized operator and the
+recovery work in 2B.4.
+
+**Cutover condition.** Pause and drain every writer, including older deployed
+binaries, before capture and keep them stopped until activation is verified.
+RevisionAuthoring.Activate reopens the baseline, checks the complete contents
+of all seven collections in a snapshot and rejects stale data or an existing
+stream. This comparison cannot exclude concurrent legacy writes by itself.
+A stale rehearsal baseline cannot be overwritten. Rehearse in a disposable copy.
+
+Activation creates creativeActivations (the starting pin) and creativeHeads
+(the current pin) together. Retain both with the baseline, stream and projection
+collections. A missing head with a surviving activation blocks edits. Losing
+both markers makes a world indistinguishable from an unconverted world.
+Validate the inventory before reopening a restored database to writers.
+Never roll an activated world back to a binary that ignores these markers.
+
+**Write behaviour.** Active worlds require a transaction-capable replica set.
+Each successful edit collects affected IDs, reads complete post-images in the
+same transaction and records physical removals explicitly. The transaction
+includes the projection, any Campus receipt, the revision and the head update.
+The current contributor and actor identity are checked again before append.
+Concurrent writers contend on one head per world. A write conflict retries
+the transaction with fresh item checks. Inline creation and linking share one
+revision, as do calendar events, calendar counters and subject link changes.
+
+Campus receipt keys supply actor- and capability-scoped stream operation IDs.
+Receipt replays and unchanged Campus submissions with no stored content change
+do not advance the stream. Browser edits use a stable ID for the duration of
+the transaction retry loop and preserve existing creation IDs and optimistic
+edit checks across submissions. Worlds without activation keep existing
+standalone and replica-set behaviour. Application identities need read access
+to tracking metadata even before activation.
+
+RevisionAuthoringTests compare replayed records with stored BSON, including
+soft deletions and indirect changes. GloamfordTests runs both with tracking
+disabled and with activation after initial subject creation.
