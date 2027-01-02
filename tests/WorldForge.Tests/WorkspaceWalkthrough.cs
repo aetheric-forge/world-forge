@@ -37,7 +37,7 @@ internal sealed class WorkspaceWalkthrough(IServiceProvider services, ILoggerFac
             candidates.Add(text);
             if (!text.Contains(contains) || index-- > 0) continue;
             var handler = children.First(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == attribute);
-            return DispatchEventAsync(handler.AttributeEventHandlerId, null, args);
+            return DispatchEventAsync(handler.AttributeEventHandlerId, null, args, waitForQuiescence: true);
         }
         throw new InvalidOperationException($"Missing {tag} {contains} among {string.Join(", ", candidates)}");
     }
@@ -45,6 +45,23 @@ internal sealed class WorkspaceWalkthrough(IServiceProvider services, ILoggerFac
     Task Click(string text) => Event("button", text, "onclick", new MouseEventArgs());
     Task Type(string text, int index = 0, string handler = "onchange") =>
         Event("input", "", handler, new ChangeEventArgs { Value = text }, index);
+
+    public Task Investigate(string world) => Dispatcher.InvokeAsync(async () =>
+    {
+        root = AssignRootComponentId(InstantiateComponent(typeof(CreativeWorkspace)));
+        await RenderRootComponentAsync(root, ParameterView.FromDictionary(new Dictionary<string, object?> { ["WorldId"] = world }));
+        await Type("Witness", handler: "oninput");
+        await Click("Witness");
+        await Click("Gloamford");
+        await Click("Change state");
+        await Event("select", "", "onchange", new ChangeEventArgs { Value = "Resolved" });
+        await Type("Heard at dusk");
+        await Type("Witness interview", 1);
+        await Click("Record decision");
+        await Click("Resolved");
+        await Click("Calendars");
+        await Click("Dusk interview");
+    });
 
     public Task Run(string world) => Dispatcher.InvokeAsync(async () =>
     {

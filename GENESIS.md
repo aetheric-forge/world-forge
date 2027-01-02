@@ -299,3 +299,19 @@ The command adds a label without replacing any existing memberships. It reuses t
 browser's case-insensitive label identity. An existing membership returns the current
 revision unchanged. Read subject and classifications to resolve IDs to names.
 Existing collaborative browser editing is unchanged.
+
+### Gloamford preparation walkthrough
+
+Run GloamfordPreparationRoundTripsBetweenCampusAndBlazor with GENESIS_TEST_MONGO=1
+and the disposable loopback replica set described above. The test creates a randomly
+named database and drops it on disposal. No live world ID or service token is required.
+
+The test invokes Campus contracts to prepare a location, witness, bell, relationship,
+classification, linked question and dated interview. A different contributor uses
+Blazor component events to search for the witness, follow the link, resolve the question
+and open the interview. Campus then reads the decision and reopens the question.
+
+For deployment verification, align the Web and Admin pins with the merged implementation,
+rediscover world-forge capabilities as a Contributor, and verify all five new commands.
+Repeat the walkthrough in an isolated test world. Check Reader-only denial and confirm
+that Creator access is unnecessary. Never use live Istren for the fixture.
