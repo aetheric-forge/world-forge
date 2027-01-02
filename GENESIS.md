@@ -392,3 +392,39 @@ retention and recovery procedures are in place.
 The GenesisBaselineTests fixture uses isolated databases to exercise migration,
 post-capture edits, concurrent retries, failure after fragment insertion,
 standalone refusal and missing or altered data.
+
+### Phase 2B.2 · Append-only creative revisions
+
+`CreativeRevisionStream` is internal storage for Genesis authoring history.
+Normal editors and Campus commands do not call it yet. No import, automatic
+capture, migration or new capability runs when this code is deployed.
+
+The starting pin identifies the world, revision 1 and a digest of the complete
+baseline header. Each later pin identifies an immutable commit and its predecessor.
+A commit records the principal and participant, operation UUID, recording time
+and an ordered list of changes. Each change supplies the collection and target ID
+plus the complete BSON after the edit. A null document records physical removal.
+Preserve a soft deletion as a document including its deletion credit.
+
+- Initialize the unique world/revision and world/operation indexes before opening
+  a writer transaction. Advance only from the current pin. One operation may
+  affect multiple records in a single revision. Reusing its UUID requires the
+  same predecessor, identities and ordered BSON content, including field order.
+  Retries must reuse original values, including generated timestamps.
+- The commit in creativeCommits and payloads in creativeCommitFragments share
+  one transaction. Payloads use immutable keys by world, revision, change and
+  byte offset. Each document and the commit metadata must fit MongoDB's 16 MiB
+  limit. Payload fragments are at most 4 MiB. Full documents duplicate unchanged
+  fields, including images. Measure storage growth before production cutover.
+- Retain both collections with the baseline header and parts. Read verifies
+  the stored baseline header, chain, content digests and final pin, returning
+  complete changes through the requested revision. Use GenesisBaselineStore.Reopen
+  separately to verify and load the starting content. Reads currently materialize
+  the requested range. Historical reconstruction is planned for 2B.4.
+
+For 2B.3, resolve the actor and check grants and domain rules in the application
+service. Check the operation receipt before generating new changes. Enlist
+AppendInTransaction alongside the projection and receipt in the same snapshot
+transaction with majority commit. Abort all three on conflict. The storage layer
+accepts trusted post-images and does not enforce editor permissions. Never expose
+raw revisions as a participant query. Existing standalone writes are unchanged.
