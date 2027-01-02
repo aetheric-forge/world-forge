@@ -351,3 +351,44 @@ writers. Include images separately from the editor's Atlas projection, which
 omits image bytes and filters deleted entries. Verify recovery from an interrupted
 import and repeatability after a source edit. Decide how to preserve standalone
 Genesis writes before requiring a transactional commit across collections.
+
+### Phase 2B · Revision 1 rehearsal
+
+`GenesisBaselineStore` is an internal migration component. No startup task,
+browser route or Campus command invokes it. Its records contain raw authored
+material, including deleted content. Keep them outside participant queries.
+The actor string records the migration operator. A future invocation path must
+authenticate and authorize that operator before calling the store.
+
+Capture requires a MongoDB replica set supporting snapshot transactions and
+collection creation in transactions. Standalone Genesis remains usable. The
+store refuses capture there before writing anything.
+
+- Each Genesis world can have one revision 1. Capture reads subjects (including
+  image bytes), classifications, relationship types, connections, creative
+  questions with decisions, calendars and calendar events in one snapshot.
+  Catalogue metadata, grants and operation receipts remain in their original
+  stores. This baseline cannot restore a whole institution.
+- A single majority transaction inserts ordered BSON fragments of up to 4 MiB
+  in genesisBaselineParts and a header keyed by world ID in genesisBaselines.
+  The header includes the migration operation, actor, time, counts, format and
+  SHA-256 digest. Retrying with the same actor and operation returns the same
+  header. Another submission cannot replace it. Earlier history remains unknown.
+- Retain the complete header as the pin. Archive and migrate both collections
+  together, preserving IDs and bytes. Reopen the copy with the original pin and
+  verify counts and digest before switching readers. A missing or modified part
+  must fail verification. Reopen never consults current Genesis records.
+  The store exposes no update or cleanup operations. Database-level retention
+  controls and campaign dependency tracking are still pending.
+
+**Before live use** rehearse with representative data volumes. Capture must fit
+one transaction and verification currently materializes the complete workspace.
+Pause and drain all Genesis writers for cutover, including multi-step saves.
+Keep them paused until revision-aware writes can take over without a gap.
+A snapshot alone cannot prevent a write between baseline capture and cutover.
+Do not run a production import until the follow-up commit stream, authorization,
+retention and recovery procedures are in place.
+
+The GenesisBaselineTests fixture uses isolated databases to exercise migration,
+post-capture edits, concurrent retries, failure after fragment insertion,
+standalone refusal and missing or altered data.
