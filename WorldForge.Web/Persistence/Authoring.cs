@@ -6,6 +6,7 @@ using static WorldForge.Web.Domain.Genesis;
 namespace WorldForge.Web.Persistence;
 
 internal abstract record AuthoringChange;
+internal sealed record AssignClassification(string Id, int ExpectedRevision, string Name) : AuthoringChange;
 internal sealed record DefineRelationship(string Forward, string Inverse, bool Symmetric) : AuthoringChange;
 internal sealed record ConnectSubjects(string From, string To, string Definition, bool Inverse) : AuthoringChange;
 internal sealed record AskQuestion(string Text, string[] Subjects) : AuthoringChange;
@@ -40,6 +41,29 @@ public sealed partial class GenesisWorkspace
             int previous = 0, revision = 1;
             switch (change)
             {
+                case AssignClassification assignment:
+                    target = assignment.Id;
+                    var subject = await subjects.Find(session, x => x.Id == target && x.WorldId == world && x.Deleted == null)
+                        .Project<Subject>(Builders<Subject>.Projection.Exclude(x => x.Images)).FirstOrDefaultAsync(token);
+                    if (subject == null) return new ApplicationFailure("Unavailable");
+                    if (!Owns(actor, subject)) throw new UnauthorizedAccessException();
+                    previous = subject.Revision;
+                    if (previous != assignment.ExpectedRevision) return new ApplicationFailure("RevisionConflict", true);
+                    var label = Line(assignment.Name);
+                    if (label.Contains(',')) return new ApplicationFailure("InvalidInput");
+                    var classId = ClassificationId(world, label);
+                    revision = previous;
+                    if (!subject.Classes.Contains(classId))
+                    {
+                        await classes.UpdateOneAsync(session, x => x.Id == classId && x.WorldId == world,
+                            NewClassification(classId, label, actor), new UpdateOptions { IsUpsert = true }, token);
+                        await subjects.UpdateOneAsync(session, x => x.Id == target && x.WorldId == world &&
+                            x.Revision == previous && x.Deleted == null, Builders<Subject>.Update
+                            .AddToSet(x => x.Classes, classId).Set(x => x.Updated, actor).Inc(x => x.Revision, 1),
+                            cancellationToken: token);
+                        revision++;
+                    }
+                    break;
                 case DefineRelationship define:
                     var (forward, inverse, wording) = Wording(world, define.Forward, define.Inverse, define.Symmetric);
                     if (define.Symmetric && Line(define.Inverse) != forward) return new ApplicationFailure("InvalidInput");
@@ -95,9 +119,9 @@ public sealed partial class GenesisWorkspace
         }
         try { return await CommitOperation(key, Apply, Replay, ct); }
         catch (MongoWriteException ex) when (ex.WriteError.Category == ServerErrorCategory.DuplicateKey &&
-            change is DefineRelationship or ConnectSubjects)
+            change is DefineRelationship or ConnectSubjects or AssignClassification)
         {
-            // Another operation won the wording or oriented-edge index. Re-read it in a fresh snapshot.
+            // Another operation inserted the same vocabulary or connection. Re-read it in a fresh snapshot.
             return await CommitOperation(key, Apply, Replay, ct);
         }
     }

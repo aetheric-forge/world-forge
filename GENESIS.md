@@ -289,3 +289,13 @@ question commands. Read relationship-types first. Both commands return creation 
   Set inverse to true to reverse directional wording. Symmetric links use stable ID order.
   Read relationships to see stored orientation. A separate submission of an existing
   edge returns AlreadyConnected. Retries with the original UUID return the original receipt.
+
+### Assigning classifications
+
+world-forge.assign-classification requires the same principal and participant who
+created the subject, Reader and Contributor grants, and a transaction-capable replica set.
+Supply operationId, world, id, expectedRevision and name (one label without commas).
+The command adds a label without replacing any existing memberships. It reuses the
+browser's case-insensitive label identity. An existing membership returns the current
+revision unchanged. Read subject and classifications to resolve IDs to names.
+Existing collaborative browser editing is unchanged.
