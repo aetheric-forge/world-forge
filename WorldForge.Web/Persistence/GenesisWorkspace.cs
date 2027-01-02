@@ -280,9 +280,12 @@ public sealed partial class GenesisWorkspace([FromKeyedServices("WorldForge")] I
         text = Line(text, 500);
         ids = ids.Distinct().ToArray();
         if (ids.Length > 0) await CheckSubjects(world, ids);
-        await Insert(questions, new(operation, world, actor, Hash(text, ids), text, ids,
-            QuestionState.Open, [new(QuestionState.Open, "", "", actor)], 1));
+        await Insert(questions, OpenQuestion(operation, world, actor, text, ids));
     }
+
+    static Question OpenQuestion(string id, string world, Credit actor, string text, string[] ids) =>
+        new(id, world, actor, Hash(text, ids), text, ids, QuestionState.Open,
+            [new(QuestionState.Open, "", "", actor)], 1);
 
     public async Task EditQuestion(string world, string id, int revision, string text, string[] ids)
     {

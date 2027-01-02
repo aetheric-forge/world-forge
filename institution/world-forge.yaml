@@ -8,6 +8,12 @@ domains: []
 organizations: []
 roles: []
 capabilities:
+  - id: ask-question
+    name: Ask Question
+    description: Open a creative question in Genesis.
+  - id: decide-question
+    name: Decide Question
+    description: Record a creative question transition.
   - id: found-world
     name: Found World
     description: Found a Genesis world.

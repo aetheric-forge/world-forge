@@ -15,6 +15,16 @@ internal static class GenesisCommands
 
     internal static readonly InstitutionCommand[] All =
     [
+        Command("ask-question", "Open a creative question in Genesis.", "Contribute", "World",
+            "Contributor. One line up to 500 characters. Supply an array of active subject IDs, possibly empty.",
+            [Text("operationId"), Text("world"), Text("text"), new("subjects", FieldType.Strings)],
+            a => new AskQuestion(a.GetProperty("text").GetString()!, a.GetProperty("subjects").Deserialize<string[]>()!)),
+        Command("decide-question", "Record a creative question transition.", "Contribute", "World",
+            "Contributor. Use Open, Deferred, Reserved or Resolved. Give a reason entering or leaving Reserved. Answer only when resolving.",
+            [Text("operationId"), Text("world"), Text("id"), new("expectedRevision", FieldType.Integer),
+             Text("state"), new("answer", FieldType.String, false), new("reason", FieldType.String, false)],
+            a => new DecideQuestion(a.GetProperty("id").GetString()!, a.GetProperty("expectedRevision").GetInt32(),
+                a.GetProperty("state").GetString()!, Optional(a, "answer"), Optional(a, "reason"))),
         CalendarCommand("create-calendar", "Create Calendar.", false, false),
         CalendarCommand("update-calendar", "Update Calendar.", true, false),
         CalendarCommand("create-calendar-event", "Create Calendar Event.", false, true),
@@ -50,8 +60,31 @@ internal static class GenesisCommands
             """definition JSON string {weekdays:[names],months:[{name,days}],epoch:string,firstYear:int,firstWeekday:int,seasons:[{name,fromMonth,fromDay,toMonth,toDay}]}. Use [] for no seasons. Optional skipYearZero boolean defaults false."""), fields.ToArray());
     }
 
+    static string Optional(JsonElement args, string name) =>
+        args.TryGetProperty(name, out var value) ? value.GetString()! : "";
+
+    static bool ValidFields(JsonElement args, ContractField[] fields)
+    {
+        var seen = new HashSet<string>();
+        foreach (var property in args.EnumerateObject())
+        {
+            if (!seen.Add(property.Name)) return false;
+            var value = property.Value;
+            var valid = fields.FirstOrDefault(f => f.Name == property.Name)?.Type switch
+            {
+                FieldType.Integer => value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var n) && n is > 0 and < int.MaxValue,
+                FieldType.String => value.ValueKind == JsonValueKind.String,
+                FieldType.Strings => value.ValueKind == JsonValueKind.Array &&
+                    value.EnumerateArray().All(x => x.ValueKind == JsonValueKind.String),
+                _ => false
+            };
+            if (!valid) return false;
+        }
+        return fields.All(f => !f.Required || seen.Contains(f.Name));
+    }
+
     static InstitutionCommand Command(string name, string description, string permission, string scope,
-        string constraints, ContractField[] fields)
+        string constraints, ContractField[] fields, Func<JsonElement, AuthoringChange>? parse = null)
     {
         bool calendar = name.Contains("calendar");
         bool isEvent = name.EndsWith("-event");
@@ -101,6 +134,13 @@ internal static class GenesisCommands
             var id = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key)).AsSpan(0, 16));
             var access = WorldForgeFactory.Invocation(sp, request);
             var clock = sp.GetRequiredService<TimeProvider>();
+            if (parse != null)
+            {
+                if (!ValidFields(args, fields)) return new ApplicationFailure("InvalidInput");
+                var workspace = new GenesisWorkspace(sp.GetRequiredKeyedService<IMongoDatabase>("WorldForge"), access, clock);
+                try { return await workspace.ApplyChange(world!, request.Capability, operation, parse(args), ct); }
+                catch (ArgumentException) { return new ApplicationFailure("InvalidInput"); }
+            }
             if (calendar)
             {
                 var seen = new HashSet<string>();
@@ -151,7 +191,7 @@ internal static class GenesisCommands
         }
 
         return new(new("world-forge", new(name, description), OperationKind.Command, fields,
-            editing || calendar ? new("UpdateReceipt", [Text("operationId"), Text("id"), Text("world"), Text("principal"),
+            editing || calendar || parse != null ? new("UpdateReceipt", [Text("operationId"), Text("id"), Text("world"), Text("principal"),
                 Text("participant"), new("revision", FieldType.Integer)]) :
             new("CreationReceipt", [Text("operationId"), Text("id"), Text("world"), Text("principal"), Text("participant")]),
             "WorldForge." + permission, scope, constraints, Allowed), Execute);

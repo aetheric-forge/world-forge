@@ -263,3 +263,16 @@ Retry unchanged input with the same UUID to recover the committed receipt.
 Different input under that key returns OperationConflict. No-op updates keep the revision.
 After RevisionConflict read the detail again, reconcile and use a fresh UUID.
 TransactionsRequired means the database cannot provide the required atomicity.
+
+### Creative question commands
+
+Both commands require Reader and Contributor access in Genesis, a transaction-capable
+replica set, world ID and a fresh operationId UUID. Retry unchanged input with the same UUID.
+Read questions after RevisionConflict and use a new UUID for a revised decision.
+
+- world-forge.ask-question takes text (one line, up to 500 characters) and subjects
+  (an array of active subject IDs from this world, or an empty array). It returns revision 1.
+- world-forge.decide-question takes id, expectedRevision and state (Open, Deferred,
+  Reserved or Resolved). Supply reason when entering or leaving Reserved and answer
+  only when resolving. Read decisions for history. A successful transition increments
+  the revision once, including when the response is lost and the caller retries.
