@@ -196,7 +196,7 @@ internal static class GenesisCommands
                 else
                 {
                     var workspace = new GenesisWorkspace(sp.GetRequiredKeyedService<IMongoDatabase>("WorldForge"), access, clock);
-                    await workspace.SaveSubject(world!, id, 0, title,
+                    await workspace.ForGenesis(world!).SaveSubject(id, 0, title,
                         args.TryGetProperty("summary", out var summary) ? summary.GetString()! : "", []);
                 }
                 return new { operationId, id, world = world ?? id,

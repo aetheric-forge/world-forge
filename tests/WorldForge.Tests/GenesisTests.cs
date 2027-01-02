@@ -1,3 +1,4 @@
+using WorldForge.Web.Workspaces;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
@@ -57,6 +58,7 @@ public partial class GenesisTests
         services.AddSingleton<AuthenticationStateProvider, Auth>();
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<GenesisWorkspace>();
+        services.AddScoped<ICreativeWorkspaceFactory>(sp => sp.GetRequiredService<GenesisWorkspace>());
         services.AddSingleton(FixturePermissions.Access(catalogue, world, contributor ?? Guid.NewGuid(),
             () => contributor.HasValue));
         await using var provider = services.BuildServiceProvider();
