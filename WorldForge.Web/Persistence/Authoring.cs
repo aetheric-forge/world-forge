@@ -39,6 +39,7 @@ public sealed partial class GenesisWorkspace
             if (old != null) return Replay(old);
             string target = key;
             int previous = 0, revision = 1;
+            var writes = new WriteSet();
             switch (change)
             {
                 case AssignClassification assignment:
@@ -55,12 +56,14 @@ public sealed partial class GenesisWorkspace
                     revision = previous;
                     if (!subject.Classes.Contains(classId))
                     {
-                        await classes.UpdateOneAsync(session, x => x.Id == classId && x.WorldId == world,
+                        var added = await classes.UpdateOneAsync(session, x => x.Id == classId && x.WorldId == world,
                             NewClassification(classId, label, actor), new UpdateOptions { IsUpsert = true }, token);
                         await subjects.UpdateOneAsync(session, x => x.Id == target && x.WorldId == world &&
                             x.Revision == previous && x.Deleted == null, Builders<Subject>.Update
                             .AddToSet(x => x.Classes, classId).Set(x => x.Updated, actor).Inc(x => x.Revision, 1),
                             cancellationToken: token);
+                        if (added.UpsertedId != null) writes.Add(classes, classId);
+                        writes.Add(subjects, target);
                         revision++;
                     }
                     break;
@@ -73,6 +76,7 @@ public sealed partial class GenesisWorkspace
                     else await definitions.InsertOneAsync(session,
                         new Definition(key, world, actor, wording, forward, inverse, define.Symmetric) { WordingKey = wording },
                         cancellationToken: token);
+                    if (existing == null) writes.Add(definitions, key);
                     break;
                 case ConnectSubjects link:
                     if (link.From == link.To) return new ApplicationFailure("InvalidInput");
@@ -86,6 +90,7 @@ public sealed partial class GenesisWorkspace
                         x.DefinitionId == kind.Id).AnyAsync(token)) return new ApplicationFailure("AlreadyConnected");
                     await links.InsertOneAsync(session, new Connection(key, world, actor, Hash(from, to, kind.Id, ""),
                         from, to, kind.Id), cancellationToken: token);
+                    writes.Add(links, key);
                     break;
                 case AskQuestion ask:
                     var ids = ask.Subjects.Distinct().ToArray();
@@ -94,6 +99,7 @@ public sealed partial class GenesisWorkspace
                         return new ApplicationFailure("Unavailable");
                     var question = OpenQuestion(key, world, actor, Line(ask.Text, 500), ids);
                     await questions.InsertOneAsync(session, question, cancellationToken: token);
+                    writes.Add(questions, key);
                     break;
                 case DecideQuestion decision:
                     if (!Enum.TryParse<QuestionState>(decision.State, out var state) || state.ToString() != decision.State ||
@@ -109,12 +115,14 @@ public sealed partial class GenesisWorkspace
                     revision = next.Revision;
                     await questions.ReplaceOneAsync(session, x => x.Id == target && x.WorldId == world &&
                         x.Revision == previous && x.Deleted == null, next, cancellationToken: token);
+                    writes.Add(questions, target);
                     break;
                 default: throw new ArgumentException("Unknown authoring change.");
             }
             var receipt = new OperationReceipt(key, command, operation.ToString("D"), world, target, actor,
                 fingerprint, previous, revision, [command]);
             await receipts.InsertOneAsync(session, receipt, cancellationToken: token);
+            await revisions.Record(session, world, actor, Guid.ParseExact(key, "N"), writes, access, token);
             return Replay(receipt);
         }
         try { return await CommitOperation(key, Apply, Replay, ct); }

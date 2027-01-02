@@ -62,6 +62,7 @@ public sealed partial class GenesisWorkspace
             if (old != null) return Replay(old);
             if (expected is < 0 or int.MaxValue || (target == null) != (expected == 0))
                 return new ApplicationFailure("InvalidInput");
+            var writes = new WriteSet();
             var revision = expected + 1;
             var title = Genesis.Line(name);
             if (definition != null)
@@ -106,6 +107,7 @@ public sealed partial class GenesisWorkspace
                     // Serialize with structural changes, even on concurrent first event creation.
                     await calendars.UpdateOneAsync(session, x => x.WorldId == world && x.Id == calendar,
                         Builders<WorldCalendar>.Update.Inc(x => x.EventVersion, 1), cancellationToken: token);
+                    writes.Add(calendars, calendar!);
                     var prior = current?.Rule.Subjects ?? [];
                     foreach (var subject in prior.Union(rule.Subjects))
                     {
@@ -115,16 +117,23 @@ public sealed partial class GenesisWorkspace
                             x => x.WorldId == world && x.Id == subject && x.Deleted == null,
                             Builders<Subject>.Update.Inc("CalendarLinks", delta), cancellationToken: token);
                         if (result.MatchedCount != 1) throw new ArgumentException("Unavailable subject.");
+                        writes.Add(subjects, subject);
                     }
                     if (current == null) await events.InsertOneAsync(session, row, cancellationToken: token);
                     else await events.ReplaceOneAsync(session, x => x.WorldId == world && x.Id == id && x.Revision == expected,
                         row, cancellationToken: token);
                 }
             }
+            if (revision != expected)
+            {
+                if (definition == null) writes.Add(events, id);
+                else writes.Add(calendars, id);
+            }
             var receipt = new OperationReceipt(key, command, operation.ToString("D"), world, id, actor,
                 fingerprint, expected, revision, revision == expected ? [] : definition == null ?
                     ["name", "summary", "details", "rule"] : ["name", "description", "definition"]);
             await receipts.InsertOneAsync(session, receipt, cancellationToken: token);
+            await revisions.Record(session, world, actor, Guid.ParseExact(key, "N"), writes, access, token);
             return Replay(receipt);
         }
         return await CommitOperation(key, Apply, Replay, ct);

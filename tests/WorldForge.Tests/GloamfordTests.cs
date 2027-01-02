@@ -9,7 +9,12 @@ using Xunit;
 public partial class GenesisTests
 {
     [MongoFact]
-    public async Task GloamfordPreparationRoundTripsBetweenCampusAndBlazor()
+    public Task GloamfordPreparationRoundTripsBetweenCampusAndBlazor() => PrepareGloamford(false);
+
+    [MongoFact]
+    public Task GloamfordPreparationContinuesFromAnExistingBaseline() => PrepareGloamford(true);
+
+    static async Task PrepareGloamford(bool track)
     {
         await using var f = new Editing(37027);
         await f.Seed(withSubject: false);
@@ -19,6 +24,12 @@ public partial class GenesisTests
         var town = await Create("Gloamford");
         var witness = await Create("Witness");
         var bell = await Create("Hollow Bell");
+        GenesisBaseline? baseline = null;
+        if (track)
+        {
+            baseline = await new GenesisBaselineStore(f.Db, TimeProvider.System).Capture(world, Guid.NewGuid(), "fixture");
+            await new RevisionAuthoring(f.Db, TimeProvider.System).Activate(baseline);
+        }
         var definition = TargetOf(await f.Run(new { world, operationId = Guid.NewGuid(), forward = "lives in",
             inverse = "home of", symmetric = false }, name: "define-relationship"));
         await f.Run(new { world, operationId = Guid.NewGuid(), definition, from = witness, to = town, inverse = false },
@@ -61,5 +72,12 @@ public partial class GenesisTests
         Assert.Equal(3, RevisionOf(await f.Run(new { world, operationId = Guid.NewGuid(), id, expectedRevision = 2,
             state = "Open", reason = "Second account" }, name: "decide-question")));
         Assert.Equal(3, (await store.Read(world)).Questions.Single().History.Length);
+        if (baseline != null)
+        {
+            var log = await Recorded(f, baseline);
+            Assert.Equal(8, log.Count);
+            Assert.NotEqual(log[^1].Participant, log[^2].Participant);
+            await AssertProjection(f, baseline);
+        }
     }
 }

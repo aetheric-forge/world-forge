@@ -20,6 +20,7 @@ internal sealed class GenesisBaselineStore(IMongoDatabase db, TimeProvider clock
     static readonly string[] Sources = ["subjects", "classifications", "relationshipTypes",
         "relationships", "creativeQuestions", "calendars", "calendarEvents"];
 
+    internal static IReadOnlyList<string> Collections { get; } = Array.AsReadOnly(Sources);
     internal static bool IsSource(string name) => Sources.Contains(name);
 
     sealed record Part(string Id, string Collection, int Offset, int Length, byte[] Data);
