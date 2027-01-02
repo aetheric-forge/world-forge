@@ -168,12 +168,18 @@ public sealed partial class GenesisWorkspace([FromKeyedServices("WorldForge")] I
             Updated = actor, Revision = revision + 1 }, revision);
     }
 
+    static (string Forward, string Inverse, string Key) Wording(string world, string forward, string inverse, bool symmetric)
+    {
+        forward = Line(forward);
+        inverse = symmetric ? forward : Line(inverse);
+        return (forward, inverse, Hash(world, forward.ToUpperInvariant(), inverse.ToUpperInvariant(), symmetric));
+    }
+
     public async Task Define(string world, string forward, string inverse, bool symmetric, Definition? original = null)
     {
         var actor = await Write(world);
-        forward = Line(forward);
-        inverse = symmetric ? forward : Line(inverse);
-        var key = Hash(world, forward.ToUpperInvariant(), inverse.ToUpperInvariant(), symmetric);
+        string key;
+        (forward, inverse, key) = Wording(world, forward, inverse, symmetric);
         // Legacy IDs were derived from wording. Keep them stable for all existing links.
         var match = await definitions.Find(x => x.WorldId == world &&
             (x.WordingKey == key || (x.WordingKey == null && x.Id == key))).FirstOrDefaultAsync();

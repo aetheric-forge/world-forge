@@ -276,3 +276,16 @@ Read questions after RevisionConflict and use a new UUID for a revised decision.
   Reserved or Resolved). Supply reason when entering or leaving Reserved and answer
   only when resolving. Read decisions for history. A successful transition increments
   the revision once, including when the response is lost and the caller retries.
+
+### Relationship commands
+
+Use the same Genesis contributor, replica set, world and operationId requirements as
+question commands. Read relationship-types first. Both commands return creation receipts.
+
+- world-forge.define-relationship takes forward and inverse wording and a symmetric
+  boolean. Use identical wording for symmetric links. Matching wording returns the
+  existing definition ID, including legacy IDs.
+- world-forge.connect-subjects takes from, to and definition IDs and an inverse boolean.
+  Set inverse to true to reverse directional wording. Symmetric links use stable ID order.
+  Read relationships to see stored orientation. A separate submission of an existing
+  edge returns AlreadyConnected. Retries with the original UUID return the original receipt.
