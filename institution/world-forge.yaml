@@ -20,6 +20,9 @@ capabilities:
   - id: connect-subjects
     name: Connect Subjects
     description: Connect two existing Genesis subjects.
+  - id: assign-classification
+    name: Assign Classification
+    description: Add a classification to a Genesis subject you authored.
   - id: found-world
     name: Found World
     description: Found a Genesis world.

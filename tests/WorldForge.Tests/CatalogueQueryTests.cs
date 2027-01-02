@@ -46,7 +46,7 @@ public class CatalogueQueryTests
                 Assert.Contains(contract.Input, f => f.Required && f.Name == (contract.Definition.Name.EndsWith("-event") ? "rule" : "definition"));
                 Assert.Equal("WorldForge.Contribute", contract.Permission);
             }
-            else if (contract.Definition.Name is "ask-question" or "decide-question" or "define-relationship" or "connect-subjects")
+            else if (contract.Definition.Name is "ask-question" or "decide-question" or "define-relationship" or "connect-subjects" or "assign-classification")
             {
                 Assert.Equal("WorldForge.Contribute", contract.Permission);
                 Assert.Equal("World", contract.Scope);
@@ -72,7 +72,7 @@ public class CatalogueQueryTests
         using var services = new ServiceCollection().AddSingleton<IWorldCatalogue>(new Catalogue())
             .AddSingleton<IWorldPermissions>(new FixturePermissions(participant, () => scope, () => false))
             .BuildServiceProvider();
-        Assert.Equal(11, factory.Commands.Count);
+        Assert.Equal(12, factory.Commands.Count);
         Assert.Equal(13, factory.Queries.Count);
         foreach (var query in factory.Queries)
         {
