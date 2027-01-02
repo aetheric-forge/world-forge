@@ -1,6 +1,7 @@
 @using Microsoft.JSInterop
 @inject IServiceProvider Services
-@inject WorldForge.Web.Persistence.GenesisWorkspace Store
+@using WorldForge.Web.Workspaces
+@inject ICreativeWorkspaceFactory Workspaces
 @inject ILogger<CreativeWorkspace> Log
 
 <section class="wf-creative" aria-label="Creative workspace">
@@ -110,7 +111,7 @@
             <h3>Remove connection?</h3>
             <p>@Find(removal.From).Name @kind.Forward @Find(removal.To).Name</p>
             <p>Both subjects and the relationship type will remain.</p>
-            <button class="wf-button" @onclick="() => Run(() => Store.Disconnect(WorldId, removal))">Confirm removal</button>
+            <button class="wf-button" @onclick="() => Run(() => Store.Disconnect(removal))">Confirm removal</button>
         }
         else if (panel == "rename" && renaming is { } original)
         {
@@ -121,7 +122,7 @@
             {
                 <label class="wf-field">Reverse wording<input @bind="inverse" maxlength="120" /></label>
             }
-            <button class="wf-button" @onclick="() => Run(() => Store.Define(WorldId, forward, inverse, original.Symmetric, original))">Save wording</button>
+            <button class="wf-button" @onclick="() => Run(() => Store.Define(forward, inverse, original.Symmetric, original))">Save wording</button>
         }
         else if (panel == "connect")
         {
@@ -296,7 +297,11 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
 @code {
     [Parameter] public string WorldId { get; set; } = "";
     static readonly QuestionState[] States = Enum.GetValues<QuestionState>();
+    ICreativeWorkspace Store = default!;
     Atlas? atlas;
+
+    // WorldDetail keys this component by world and deep link.
+    protected override void OnInitialized() => Store = Workspaces.ForGenesis(WorldId);
     bool showCalendars;
     Subject? selected, editing;
     Connection? changing;
@@ -390,7 +395,7 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
     void Browse(bool showQuestions) { showCalendars = false; Close(); selected = null; questions = showQuestions; view = QuestionState.Open; }
     Task Select(Subject s) => Run(async () =>
     {
-        var images = await Store.Images(WorldId, s);
+        var images = await Store.Images(s);
         selected = s with { Images = images };
         view = QuestionState.Open;
     }, reload: false);
@@ -420,7 +425,7 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
         Close(); panel = "rename"; renaming = kind;
         forward = kind.Forward; inverse = kind.Inverse;
     }
-    Task SaveConnection(Connection edge) => Run(() => Store.EditConnection(WorldId, edge, selected!.Id,
+    Task SaveConnection(Connection edge) => Run(() => Store.EditConnection(edge, selected!.Id,
         destination, direction.TrimStart('-'), direction.StartsWith('-')));
 
     void Ask()
@@ -440,28 +445,28 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
         Close(); panel = "decision"; decision = q; next = States.First(s => s != q.State); answer = reason = "";
     }
 
-    Task Delete(Subject target) => Run(() => Store.DeleteSubject(WorldId, target.Id, target.Revision),
+    Task Delete(Subject target) => Run(() => Store.DeleteSubject(target.Id, target.Revision),
         () => Browse(false));
-    Task SaveSubject() => Run(() => Store.SaveSubject(WorldId, editing?.Id ?? operation,
+    Task SaveSubject() => Run(() => Store.SaveSubject(editing?.Id ?? operation,
         editing?.Revision ?? 0, name, summary, Labels(), details, photos.ToArray()), () =>
         {
             selected = Find(editing?.Id ?? operation);
             view = QuestionState.Open;
             Close();
         });
-    Task Define() => Run(() => Store.Define(WorldId, forward, inverse, symmetric), () =>
+    Task Define() => Run(() => Store.Define(forward, inverse, symmetric), () =>
     {
         direction = atlas!.Definitions.First(d => d.Symmetric == symmetric &&
             d.Forward.Equals(forward.Trim(), StringComparison.OrdinalIgnoreCase) &&
             (symmetric || d.Inverse.Equals(inverse.Trim(), StringComparison.OrdinalIgnoreCase))).Id;
     });
-    Task Link(string id, string? create) => Run(() => Store.Connect(WorldId, operation, selected!.Id,
+    Task Link(string id, string? create) => Run(() => Store.Connect(operation, selected!.Id,
         direction.TrimStart('-'), direction.StartsWith('-'), id, create));
-    Task DeleteQuestion(Question q) => Run(() => Store.DeleteQuestion(WorldId, q.Id, q.Revision));
+    Task DeleteQuestion(Question q) => Run(() => Store.DeleteQuestion(q.Id, q.Revision));
     Task SaveQuestion() => editingQuestion is { } q
-        ? Run(() => Store.EditQuestion(WorldId, q.Id, q.Revision, prompt, related))
-        : Run(() => Store.Ask(WorldId, operation, prompt, related), () => Browse(true));
-    Task SaveDecision() => Run(() => Store.Decide(WorldId, decision!.Id, decision.Revision, next, answer, reason),
+        ? Run(() => Store.EditQuestion(q.Id, q.Revision, prompt, related))
+        : Run(() => Store.Ask(operation, prompt, related), () => Browse(true));
+    Task SaveDecision() => Run(() => Store.Decide(decision!.Id, decision.Revision, next, answer, reason),
         () => { Close(); view = next; });
 
     async Task Run(Func<Task> change, Action? done = null, bool reload = true)
@@ -475,14 +480,14 @@ else { <p role="status">@(error ?? "Opening workspace…")</p> }
             if (reload)
             {
                 var previous = selected;
-                atlas = await Store.Read(WorldId);
+                atlas = await Store.Read();
                 selected = atlas.Subjects.SingleOrDefault(s => s.Id == previous?.Id);
                 if (done == null) Close(); else done();
                 if (selected is { } current)
                 {
                     selected = null;
                     var images = previous?.Id == current.Id && previous.Revision == current.Revision
-                        ? previous.Images : await Store.Images(WorldId, current);
+                        ? previous.Images : await Store.Images(current);
                     selected = current with { Images = images };
                 }
             }

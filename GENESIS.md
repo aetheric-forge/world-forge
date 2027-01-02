@@ -315,3 +315,39 @@ For deployment verification, align the Web and Admin pins with the merged implem
 rediscover world-forge capabilities as a Contributor, and verify all five new commands.
 Repeat the walkthrough in an isolated test world. Check Reader-only denial and confirm
 that Creator access is unnecessary. Never use live Istren for the fixture.
+
+## Creative workspace boundary
+
+The browser opens one `ICreativeWorkspace` per Genesis editor through
+`ICreativeWorkspaceFactory.ForGenesis(worldId)`. WorldDetail keys the editor by
+world and subject deep link. The editor keeps its target across operations.
+It holds no grant snapshot. Genesis still resolves access on each operation.
+A reader can browse the same material after losing Contributor access, and
+losing Reader access prevents subsequent reads, including image requests.
+
+The contract covers subjects, classification labels, images, connections,
+relationship vocabulary, questions and decisions. It currently has one
+implementation. No new collections, identifiers, role assignments or migration
+are required. The existing item revisions still govern optimistic edits.
+
+Campus subject creation uses the same bound save path. Campus subject updates
+and classification assignment retain their stricter author checks. Do not
+route these through the browser save method. The calendar panel keeps its
+own service. A future private workspace needs its own access policy, link
+resolution and filtered reads before it can display any Genesis references.
+
+### Write inventory for immutable revisions
+
+| Write path | Changes that must stay consistent |
+|---|---|
+| GenesisWorkspace.SaveSubject and DeleteSubject | Subject content, labels, image bytes, attribution and deletion markers. Preserve inline creation with Connect, including standalone retry behaviour. |
+| GenesisWorkspace.Define, Connect, EditConnection and Disconnect | Wording, stable definition IDs, directed endpoints and removals. A deleted edge cannot be reconstructed from the current collection. |
+| GenesisWorkspace.Ask, EditQuestion, Decide and DeleteQuestion | Subject references, state, ordered decision history and soft deletion. |
+| SubjectUpdates.UpdateSubject and Authoring.ApplyChange | Campus patches and commands, including their transaction receipts. A retry must never append a second workspace revision. |
+| CalendarStore.SaveCalendar | Calendar definitions and event rules, event version and subject CalendarLinks counters. A link counter can change independently of the subject revision. |
+
+Before enabling campaign pins, capture a consistent baseline across these
+writers. Include images separately from the editor's Atlas projection, which
+omits image bytes and filters deleted entries. Verify recovery from an interrupted
+import and repeatability after a source edit. Decide how to preserve standalone
+Genesis writes before requiring a transactional commit across collections.

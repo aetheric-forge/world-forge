@@ -1,3 +1,4 @@
+using WorldForge.Web.Workspaces;
 using AethericForge.Runtime.Abstractions.Interfaces.Institutions;
 using AethericForge.Runtime.Abstractions.Interfaces.Institutions.Plugins;
 using AethericForge.Runtime.Institutions.Abstractions.Builders;
@@ -101,6 +102,7 @@ public sealed class WorldForgeFactory : IInstitutionFactory, IInstitutionQueries
         services.AddSingleton<IWorldPermissions>(sp => sp.GetRequiredService<WorldGrantStore>());
         services.AddScoped(sp => BrowserAccess.Create(sp));
         services.AddScoped<GenesisWorkspace>();
+        services.AddScoped<ICreativeWorkspaceFactory>(sp => sp.GetRequiredService<GenesisWorkspace>());
         services.AddScoped<WorldGrantAdministration>();
         services.AddSingleton(sp => new WorldGrantStore(sp.GetRequiredKeyedService<IMongoDatabase>("WorldForge"),
             sp.GetRequiredService<TimeProvider>()));

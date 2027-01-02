@@ -1,3 +1,4 @@
+using WorldForge.Web.Workspaces;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -46,7 +47,8 @@ public partial class GenesisTests
         var catalogue = new MongoWorldCatalogue(f.Db);
         var access = FixturePermissions.Access(catalogue, world, Guid.NewGuid(), () => true);
         var store = new GenesisWorkspace(f.Db, access, TimeProvider.System);
-        await using var services = new ServiceCollection().AddLogging().AddSingleton(store).BuildServiceProvider();
+        await using var services = new ServiceCollection().AddLogging().AddSingleton(store)
+            .AddSingleton<ICreativeWorkspaceFactory>(store).BuildServiceProvider();
         await using var walk = new WorkspaceWalkthrough(services, services.GetRequiredService<ILoggerFactory>());
         await walk.Investigate(world);
 
